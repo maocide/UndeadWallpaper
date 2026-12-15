@@ -48,6 +48,36 @@ object RenderShaders {
         }
     """
 
+    const val VERTEX_SHADER_2D = """
+        attribute vec4 aPosition;
+        attribute vec2 aTextureCoord;
+        uniform mat4 uMVPMatrix;
+        varying vec2 vTextureCoord;
+        void main() {
+          gl_Position = uMVPMatrix * aPosition;
+          vTextureCoord = aTextureCoord;
+        }
+    """
+
+    const val FRAGMENT_SHADER_2D_GRADED = """
+        precision mediump float;
+        varying vec2 vTextureCoord;
+        uniform sampler2D uTexture;
+        uniform float uBrightness;
+        uniform float uContrast;
+        uniform float uSaturation;
+        const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+        void main() {
+          vec4 color = texture2D(uTexture, vTextureCoord);
+          vec3 rgb = color.rgb;
+          float luma = dot(rgb, lumaWeights);
+          rgb = mix(vec3(luma), rgb, uSaturation);
+          rgb = (rgb - 0.5) * uContrast + 0.5;
+          rgb += (uBrightness - 1.0) * 0.5;
+          gl_FragColor = vec4(rgb, color.a);
+        }
+    """
+
     /**
      * Compiles a single shader stage (vertex or fragment) and verifies its compilation status.
      * Throws [IllegalStateException] on failure (Fail Fast and Loud).

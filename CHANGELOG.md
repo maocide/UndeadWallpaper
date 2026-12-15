@@ -27,6 +27,35 @@ Engineers are no longer shipping modifications. We are logging physiological ano
 
 ---
 
+## ☣️ DISPATCH 05: THE SMOOTH CRIMINAL OUTBREAK
+**Mutation Index:** `v1.5.1` // `Build 90 (ARCANUM_XIV)`  
+**Observation Date:** December 2026  
+**Threat Assessment:** OUTBREAK CONFIRMED // CORPSE COUNT ANOMALY // ALERT SPECTRUM BREACHED
+
+Nighttime attacks swept the outer blocks within days of the two specimens entering the town. **The living population is crumbling while the undead count keeps climbing**—morgue intake ledgers no longer match the missing, and the bodies aren't staying in the ground, they are rising. Civil defense cycled the district through the entire **alert-level color spectrum (`yellow → red → black`)** as blood started tinting the glass.
+
+Yet the terrifying part isn't the spread—it's the gait. Where earlier hosts walked across town, the mutated organism now smoothly slides across 60 Hz–120 Hz glass with uncanny, zero-drop pace.
+
+### Anomaly 01: Smooth Criminal Advance (VSYNC-Aligned Frame Pacing)
+* **Surface Frame-Rate Voting & Presentation Timestamps:** Steady video playback now communicates the clip's exact frame rate directly to the OS surface and forwards ExoPlayer presentation timestamps straight to the OpenGL layer. Every video frame lands on its exact display refresh rhythm with **zero skips** and **zero duplicate redraws**.
+* **Dynamic Refresh Escalation:** The instant touch-driven **Undead Affects** or launcher **Parallax** scroll events fire, the pipeline automatically promotes to full native display refresh rate via `Choreographer`, then drops right back to video cadence once motion settles. Always the frames you need to see or feel—no more, no less.
+* **Verified Lab Telemetry:** Full multi-device head-to-head numbers (`0` drops / `0` freezes / `0` judder on 60 Hz; `≤ 1.2%` judder on 120 Hz VRR; `~60 MB` leaner PSS; `0.9%` screen-off CPU) are published in **[Scientifically Proven Performance](README.md#-scientifically-proven-performance-controlled-laboratory-tests)**.
+
+### Anomaly 02: Alert-Level Chromatic Mutation (Backdrops, Material You & Android 17)
+* **Ambient Blurred & Custom Solid Backdrops:** Aspect-mismatched and framed videos no longer sit in raw black letterbox voids. A JIT-cached blurred ambient canvas now fills the margins by default—or allows any custom solid color (still possible to paint it black), with automatic GPU occlusion gating whenever `FILL` covers the full glass.
+* **1D Material You Hue Bar & Live Palette Sync:** Extracted Android system colors now track your video's live Brightness, Contrast, and Saturation grading—or override any video individually via the new 1D Material You hue bar in the **Theme** tab. Playlist thumbnails mirror your live color grading with accent swatch indicators.
+* **Android 17 Beta (`Material You`) Adaptation:** Adapted color changes to the new Material You lifecycle of Android 17's foreground `ThemeOverlay` that changes when the color is actually applied by the Android OS.
+
+### Anomaly 03: Direct-Surface Access, Intake Triage & Lifecycle Hygiene
+* **Quick-Tune Preview Frame:** Tapping directly inside the phone-frame preview now opens that video's Video Settings Sheet immediately; use the picker button or outer card area to add new videos.
+* **Per-Device Hardware Codec Pre-Flight Gate:** Incoming videos are checked against the device's actual `MediaCodecList` hardware VPU resolution, frame-rate, and profile/level limits to filter unsupported formats on low-end devices.
+* **Zero-Leak Lifecycle & Static VBO Pipeline:** Optimized wallpaper re-init, serialized player transitions, bounded preview retries, static VBO / dirty-state GL gating, and removed leaked `ExoPlaybackThread` instances; verified through 40× picker churn across Android 12, 13, 16 (MIUI), and 17.
+
+### Anomaly 04: Evolution by Amputation (Deterministic Wake)
+* **`StartTime.RANDOM` Excised:** Removed random-position seek on wake—it was NOT okay, no, it was NOT okay to stay as it choked hardware decoders on every wake (and because I don't like it). Deterministic **Resume** or **Restart** only.
+
+---
+
 ## ☣️ DISPATCH 04: THE TOWN
 **Mutation Index:** `v1.4.7` // `Build 82 (ARCANUM_XIII)`  
 **Observation Date:** November 2026  

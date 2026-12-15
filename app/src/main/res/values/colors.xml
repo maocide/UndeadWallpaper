@@ -7,6 +7,7 @@
     <color name="dark_background">#0A0F0C</color>
     <color name="dark_surface">#141E18</color>
     <color name="light_green_tonal">#4D3cdc84</color>
+    <color name="phone_frame_border">#FFD9F29E</color>
 
     <!-- Gradient Colors -->
     <color name="gradient_start">#2A4A35</color>

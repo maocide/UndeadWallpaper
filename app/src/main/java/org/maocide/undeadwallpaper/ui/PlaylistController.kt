@@ -64,7 +64,7 @@ class PlaylistController(
     fun setup() {
         setupRecyclerView()
         setupListeners()
-        updatePaginationUI()
+        updatePaginationUI(preferencesManager.getPlaylistSettings())
     }
 
     private fun setupRecyclerView() {
@@ -72,7 +72,6 @@ class PlaylistController(
         recentFilesAdapter = RecentFilesAdapter(
             recentFiles,
             currentVideoUriString = currentUri,
-            preferencesManager = preferencesManager,
             videoFileManager = videoFileManager,
             coroutineScope = coroutineScope,
             onItemClick = { recentFile ->
@@ -81,9 +80,7 @@ class PlaylistController(
                 onVideoSelected(fileUri, true)
             },
             onSettingsClick = { recentFile ->
-                val bottomSheet =
-                    VideoSettingsSheet.newInstance(recentFile.file.name, recentFile.getFormattedMetadata())
-                bottomSheet.show(fragmentManager, "VideoSettingsBottomSheet")
+                showSettings(recentFile.file.name, recentFile.getFormattedMetadata())
             }
         )
         binding.recyclerViewRecentFiles.layoutManager = LinearLayoutManager(context)
@@ -114,7 +111,11 @@ class PlaylistController(
                 val item = recentFilesAdapter.getItems()[position]
 
                 if (recentFilesAdapter.itemCount <= 1 && currentPage == 0) {
-                    Toast.makeText(context, context.getString(R.string.error_cannot_remove_last_video), Toast.LENGTH_SHORT)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.error_cannot_remove_last_video),
+                        Toast.LENGTH_SHORT
+                    )
                         .show()
                     recentFilesAdapter.notifyItemChanged(position)
                     return
@@ -143,10 +144,10 @@ class PlaylistController(
     }
 
     private fun setupListeners() {
-        binding.btnPrevPage.setSafeOnClickListener(debounceMs = 250L) {
+        binding.btnPrevPage.setSafeOnClickListener(debounceMs = 100L) {
             changePage(currentPage - 1, slideRight = false)
         }
-        binding.btnNextPage.setSafeOnClickListener(debounceMs = 250L) {
+        binding.btnNextPage.setSafeOnClickListener(debounceMs = 100L) {
             changePage(currentPage + 1, slideRight = true)
         }
         binding.btnAddToPlaylist.setSafeOnClickListener {
@@ -155,7 +156,7 @@ class PlaylistController(
         binding.layoutEmptyPlaylist.setSafeOnClickListener {
             onAddVideoClick()
         }
-        binding.tvPageNumber.setSafeOnClickListener(debounceMs = 150L) {
+        binding.tvPageNumber.setSafeOnClickListener(debounceMs = 100L) {
             showPaginationDropdown()
         }
     }
@@ -185,7 +186,7 @@ class PlaylistController(
 
         recentFilesAdapter.onItemDismiss(item)
         videoFileManager.deleteVideoAndThumbnail(item.file)
-        saveCurrentPlaylistOrder()
+        val updatedSettings = saveCurrentPlaylistOrder()
 
         val wasActive =
             (deletedUriString == uiSelectedUriString || deletedUriString == backgroundActiveUriString)
@@ -206,7 +207,7 @@ class PlaylistController(
                     if (currentPage > 0) {
                         changePage(currentPage - 1, slideRight = false)
                     } else {
-                        preferencesManager.saveActiveVideoUri("")
+                        preferencesManager.clearActiveVideoUri()
                         onEnsureDefaultVideo()
                         val defaultUri = preferencesManager.getActiveVideoUri()
                         if (defaultUri != null) {
@@ -215,7 +216,7 @@ class PlaylistController(
                         }
                     }
                 }
-                updatePaginationUI()
+                updatePaginationUI(preferencesManager.getPlaylistSettings())
             }
         } else {
             if (wasActive) {
@@ -224,15 +225,17 @@ class PlaylistController(
             } else {
                 WallpaperEventBus.emit(WallpaperEvent.PlaylistReordered)
             }
-            updatePaginationUI()
+            updatePaginationUI(updatedSettings)
         }
     }
 
-    private fun saveCurrentPlaylistOrder() {
+    private fun saveCurrentPlaylistOrder(): List<VideoSettings> {
         val currentFileNames = recentFilesAdapter.getItems().map { it.file.name }
         val currentSettings = preferencesManager.getPlaylistSettings()
         val newSettings = calculateReorderedPlaylistSettings(currentFileNames, currentSettings, currentPage)
         preferencesManager.savePlaylistSettings(newSettings)
+        recentFilesAdapter.updateSettings(newSettings.associateBy { it.fileName })
+        return newSettings
     }
 
     suspend fun loadRecentFiles(performMaintenance: Boolean = false) {
@@ -247,6 +250,7 @@ class PlaylistController(
         recentFiles.addAll(filteredFiles)
 
         recentFilesAdapter.currentVideoUriString = getActiveVideoUri()
+        recentFilesAdapter.updateSettings(settings.associateBy { it.fileName })
 
         if (recentFiles.isEmpty()) {
             binding.recyclerViewRecentFiles.visibility = View.GONE
@@ -262,16 +266,15 @@ class PlaylistController(
         if (recentFiles.size <= 20) {
             binding.recyclerViewRecentFiles.scheduleLayoutAnimation()
         }
-        updatePaginationUI()
+        updatePaginationUI(settings)
     }
 
-    fun updatePaginationUI() {
+    private fun updatePaginationUI(settings: List<VideoSettings>) {
         binding.tvPageNumber.text = String.format("%02d", currentPage + 1)
 
         binding.btnPrevPage.isEnabled = currentPage > 0
         binding.btnPrevPage.alpha = if (currentPage > 0) 1.0f else 0.3f
 
-        val settings = preferencesManager.getPlaylistSettings()
         val hasItemsOnCurrentPage = settings.any { it.page == currentPage }
 
         binding.btnNextPage.isEnabled = hasItemsOnCurrentPage
@@ -305,7 +308,7 @@ class PlaylistController(
         if (newPage == currentPage) return
         currentPage = newPage
         preferencesManager.saveActivePage(currentPage)
-        updatePaginationUI()
+        updatePaginationUI(preferencesManager.getPlaylistSettings())
 
         val animRes = if (slideRight) R.anim.layout_anim_slide_right else R.anim.layout_anim_slide_left
         val controller = AnimationUtils.loadLayoutAnimation(context, animRes)
@@ -342,8 +345,28 @@ class PlaylistController(
         }
     }
 
+    fun openSettingsForUri(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        if (fragmentManager.findFragmentByTag(TAG_SETTINGS_SHEET) != null) return
+        val file = uriString.toUri().path?.let { File(it) } ?: return
+        if (!file.exists()) return
+
+        val cached = recentFiles.firstOrNull { it.file.name == file.name }
+        val metadata = cached?.getFormattedMetadata()
+            ?: RecentFile(file, null, sizeBytes = file.length()).getFormattedMetadata()
+        showSettings(file.name, metadata)
+    }
+
+    private fun showSettings(fileName: String, metadata: String) {
+        if (fragmentManager.findFragmentByTag(TAG_SETTINGS_SHEET) != null) return
+        VideoSettingsSheet.newInstance(fileName, metadata)
+            .show(fragmentManager, TAG_SETTINGS_SHEET)
+    }
+
     fun notifyDataSetChanged() {
         if (::recentFilesAdapter.isInitialized) {
+            val settings = preferencesManager.getPlaylistSettings()
+            recentFilesAdapter.updateSettings(settings.associateBy { it.fileName })
             recentFilesAdapter.notifyDataSetChanged()
         }
     }
@@ -354,6 +377,7 @@ class PlaylistController(
     }
 
     companion object {
+        private const val TAG_SETTINGS_SHEET = "VideoSettingsBottomSheet"
         fun calculateReorderedPlaylistSettings(
             currentFileNames: List<String>,
             allSettings: List<VideoSettings>,

@@ -13,6 +13,8 @@
         android:id="@+id/sheet_main_layout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:orientation="vertical">
 
         <com.google.android.material.bottomsheet.BottomSheetDragHandleView
@@ -25,7 +27,7 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:paddingHorizontal="16dp"
-            android:paddingBottom="12dp">
+            android:paddingBottom="4dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/preview_frame_container"
@@ -35,10 +37,20 @@
                 app:cardBackgroundColor="@android:color/black"
                 app:cardCornerRadius="10dp"
                 app:strokeWidth="1.5dp"
-                app:strokeColor="?attr/colorOutline"
+                app:strokeColor="@color/phone_frame_border"
                 app:cardElevation="0dp"
                 android:clickable="true"
                 android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/thumbnail_ambient_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:alpha="0"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no"
+                    tools:alpha="1" />
 
                 <ImageView
                     android:id="@+id/thumbnail_preview"
@@ -111,31 +123,73 @@
             </LinearLayout>
         </LinearLayout>
 
-        <com.google.android.material.chip.ChipGroup
-            android:id="@+id/settings_tab_group"
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="8dp"
-            app:selectionRequired="true"
-            app:singleSelection="true"
-            app:chipSpacingHorizontal="8dp">
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="16dp"
+            android:paddingEnd="24dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_tab_positioning"
-                style="@style/Widget.MaterialComponents.Chip.Choice"
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/settings_tab_group"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="@string/positioning_header" />
+                app:selectionRequired="true"
+                app:singleSelection="true"
+                app:chipSpacingHorizontal="8dp"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintBottom_toBottomOf="parent">
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chip_tab_color"
-                style="@style/Widget.MaterialComponents.Chip.Choice"
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_tab_positioning"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="@string/positioning_header" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_tab_color"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/color_header" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chip_tab_theme"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/theme_header" />
+            </com.google.android.material.chip.ChipGroup>
+
+            <TextView
+                android:id="@+id/badge_new_theme_tab"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/color_header" />
-        </com.google.android.material.chip.ChipGroup>
+                android:layout_marginStart="-14dp"
+                android:layout_marginTop="-2dp"
+                android:background="@drawable/bg_new_stamp"
+                android:elevation="4dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:text="@string/badge_new_stamp"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08"
+                android:textColor="?attr/colorPrimary"
+                android:visibility="gone"
+                android:importantForAccessibility="no"
+                app:layout_constraintStart_toEndOf="@id/settings_tab_group"
+                app:layout_constraintTop_toTopOf="@id/settings_tab_group"
+                tools:visibility="visible" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <org.maocide.undeadwallpaper.ui.GestureSafeScrollView
             android:id="@+id/settings_scroll_view"
@@ -579,6 +633,245 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/card_theme"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:visibility="gone"
+            tools:visibility="visible"
+            app:cardCornerRadius="16dp"
+            app:strokeWidth="0dp"
+            app:cardElevation="2dp"
+            app:cardBackgroundColor="?attr/colorSurface">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/theme_header"
+                    android:textAppearance="?attr/textAppearanceTitleMedium"
+                    android:textStyle="bold"
+                    android:textColor="?attr/colorPrimary"
+                    android:layout_marginBottom="8dp" />
+
+                <TextView
+                    android:id="@+id/backdrop_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/backdrop_label"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="4dp">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/backdrop_mode_group"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_backdrop_ambient"
+                            style="@style/Widget.MaterialComponents.Chip.Choice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/backdrop_mode_ambient" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_backdrop_solid"
+                            style="@style/Widget.MaterialComponents.Chip.Choice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/backdrop_mode_solid" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <ImageView
+                        android:id="@+id/backdrop_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="16dp"
+                        android:src="@drawable/ic_backdrop"
+                        android:contentDescription="@null"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:alpha="0.5"
+                        app:tint="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/backdrop_color_picker_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="8dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <org.maocide.undeadwallpaper.ui.ColorSpectrumView
+                        android:id="@+id/backdrop_color_spectrum"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="8dp">
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/backdrop_color_swatch"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            app:cardBackgroundColor="@android:color/black"
+                            app:cardCornerRadius="16dp"
+                            app:strokeWidth="1.5dp"
+                            app:strokeColor="?attr/colorOutline"
+                            app:cardElevation="0dp" />
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/backdrop_hex_input_layout"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="12dp"
+                            android:hint="@string/hex_color_hint">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/backdrop_hex_edit_text"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:saveEnabled="false"
+                                android:inputType="textCapCharacters|textNoSuggestions"
+                                android:maxLength="7"
+                                android:singleLine="true"
+                                android:fontFamily="monospace"
+                                android:textSize="13sp"
+                                android:paddingVertical="8dp" />
+                        </com.google.android.material.textfield.TextInputLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/accent_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="@string/accent_label"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginTop="4dp">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/accent_mode_group"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_accent_auto"
+                            style="@style/Widget.MaterialComponents.Chip.Choice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/accent_mode_auto" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chip_accent_custom"
+                            style="@style/Widget.MaterialComponents.Chip.Choice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/accent_mode_custom" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <ImageView
+                        android:id="@+id/accent_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="16dp"
+                        android:src="@drawable/ic_palette"
+                        android:contentDescription="@null"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:alpha="0.5"
+                        app:tint="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/accent_color_picker_container"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="8dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <org.maocide.undeadwallpaper.ui.ColorSpectrumView
+                        android:id="@+id/accent_color_spectrum"
+                        android:layout_width="match_parent"
+                        android:layout_height="28dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical"
+                        android:layout_marginTop="8dp">
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/accent_color_swatch"
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            app:cardBackgroundColor="@android:color/black"
+                            app:cardCornerRadius="16dp"
+                            app:strokeWidth="1.5dp"
+                            app:strokeColor="?attr/colorOutline"
+                            app:cardElevation="0dp" />
+
+                        <com.google.android.material.textfield.TextInputLayout
+                            android:id="@+id/accent_hex_input_layout"
+                            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:layout_marginStart="12dp"
+                            android:hint="@string/hex_color_hint">
+
+                            <com.google.android.material.textfield.TextInputEditText
+                                android:id="@+id/accent_hex_edit_text"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:saveEnabled="false"
+                                android:inputType="textCapCharacters|textNoSuggestions"
+                                android:maxLength="7"
+                                android:singleLine="true"
+                                android:fontFamily="monospace"
+                                android:textSize="13sp"
+                                android:paddingVertical="8dp" />
+                        </com.google.android.material.textfield.TextInputLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
 
             </LinearLayout>
         </org.maocide.undeadwallpaper.ui.GestureSafeScrollView>
@@ -609,8 +902,16 @@
                 app:cardBackgroundColor="@android:color/black"
                 app:cardCornerRadius="20dp"
                 app:strokeWidth="2dp"
-                app:strokeColor="?attr/colorOutline"
+                app:strokeColor="@color/phone_frame_border"
                 app:cardElevation="16dp">
+
+                <ImageView
+                    android:id="@+id/peek_ambient_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:contentDescription="@null"
+                    android:importantForAccessibility="no" />
 
                 <ImageView
                     android:id="@+id/peek_thumbnail"

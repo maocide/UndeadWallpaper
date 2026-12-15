@@ -1,5 +1,6 @@
 package org.maocide.undeadwallpaper.ui
 
+import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.databinding.ActivityMainBinding
 
 import org.maocide.undeadwallpaper.R
@@ -123,12 +124,16 @@ class MainActivity : AppCompatActivity() {
         val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
 
         if (currentDisplayId != Display.DEFAULT_DISPLAY) {
+            if (BuildConfig.DEBUG) {
+                FileLogger.d("MainActivity", "DisplayConfinement: activity displayId=$currentDisplayId blocked")
+            }
             binding.fabSetWallpaper.isEnabled = false
             Toast.makeText(
                 this,
                 getString(R.string.error_device_not_supported),
                 Toast.LENGTH_LONG
             ).show()
+            finish()
         } else {
             binding.fabSetWallpaper.isEnabled = true
         }
@@ -174,7 +179,7 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun getValidWallpaperUri(): Uri? = withContext(Dispatchers.IO) {
         val uri = sharedViewModel.selectedVideoUri
-            ?: preferencesManager.getActiveVideoUri()?.toUri()
+            ?: preferencesManager.getAnchorVideoUri()?.toUri()
         val path = uri?.path ?: return@withContext null
         val file = File(path)
         if (file.exists() && file.isFile) uri else null

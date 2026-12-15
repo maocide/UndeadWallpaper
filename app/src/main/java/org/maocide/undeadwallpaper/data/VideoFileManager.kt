@@ -9,6 +9,7 @@ import org.maocide.undeadwallpaper.event.WallpaperEventBus
 
 import android.content.Context
 import android.graphics.Bitmap
+import org.maocide.undeadwallpaper.utils.BlurHelper
 import org.maocide.undeadwallpaper.utils.MediaAnalyzer
 import android.media.ThumbnailUtils
 import android.net.Uri
@@ -49,6 +50,7 @@ class VideoFileManager(
         data class Success(val file: File, val originalName: String) : CopyResult()
         object SizeLimitExceeded : CopyResult()
         object DimensionsExceeded : CopyResult()
+        object UnsupportedHardwareFormat : CopyResult()
         object CorruptFile : CopyResult()
         object StaticTissueRejected : CopyResult()
         object Error : CopyResult()
@@ -72,12 +74,11 @@ class VideoFileManager(
 
         return try {
             context.resources.openRawResource(resourceId).use { inputStream ->
-                // We enforce a strict 2MB limit here to prevent a tampered APK from 
-                // unpacking a massive dummy payload (zip-bomb) to internal storage.
+                // Cap bundled default asset extraction size to 2MB.
                 copyStreamToFile(inputStream, outputFile, maxBytes = 2_000_000L)
             }
 
-            // Strict compile-time exact size validation against the bundled asset
+            // Validate extracted size against compile-time bundled asset size
             if (BuildConfig.DEFAULT_ASSET_SIZE > 0 && outputFile.length() != BuildConfig.DEFAULT_ASSET_SIZE) {
                 FileLogger.e(tag, "Default asset corrupt.")
                 outputFile.delete()
@@ -218,6 +219,11 @@ class VideoFileManager(
             is MediaAnalyzer.VideoValidationResult.DimensionsExceeded -> {
                 FileLogger.w(tag, "Upfront dimension check failed.")
                 CopyResult.DimensionsExceeded
+            }
+
+            is MediaAnalyzer.VideoValidationResult.UnsupportedHardwareFormat -> {
+                FileLogger.w(tag, "Upfront hardware decoder capability check failed.")
+                CopyResult.UnsupportedHardwareFormat
             }
 
             is MediaAnalyzer.VideoValidationResult.NotAVideo -> {
@@ -449,11 +455,11 @@ class VideoFileManager(
     ): Pair<Array<java.io.File>, MutableList<org.maocide.undeadwallpaper.model.VideoSettings>> {
         val persistedFileNames = persistedSettings.map { it.fileName }.toMutableList()
 
-        // Identify physical files that are NOT in the persisted list (e.g., injected or orphaned files)
+        // Identify physical files that are no longer in the persisted playlist
         val physicalFileNames = physicalFiles.map { it.name }.toSet()
         val orphanedFiles = physicalFiles.filter { it.name !in persistedFileNames }
 
-        // Security / Garbage Collection: Delete unindexed physical files
+        // Garbage Collection: Delete unindexed physical files
         var cleanPhysicalFiles = physicalFiles
         if (orphanedFiles.isNotEmpty()) {
             val now = System.currentTimeMillis()
@@ -464,7 +470,7 @@ class VideoFileManager(
                     FileLogger.d(tag, "Skipping fresh unindexed file (in grace period, age=${ageMs}ms): ${file.name}")
                     continue
                 }
-                FileLogger.w(tag, "Deleting unindexed/injected physical file: ${file.name}")
+                FileLogger.w(tag, "Deleting orphaned file: ${file.name}")
                 file.delete()
                 evictCachedThumbnail(file.name)
             }
@@ -475,11 +481,12 @@ class VideoFileManager(
         persistedFileNames.retainAll(physicalFileNames)
         persistedSettings.retainAll { it.fileName in physicalFileNames }
 
-        // Security / Garbage Collection: Prune orphaned cached thumbnails
+        // Garbage Collection: Prune orphaned cached thumbnails and ambient backdrops
         try {
-            val thumbnailsDir = getAppSpecificAlbumStorageDir(context, "thumbnails")
+            val thumbnailsDir = getAppSpecificAlbumStorageDir(context, THUMBNAILS_DIR)
             val physicalThumbnailFiles = thumbnailsDir.listFiles() ?: emptyArray()
-            val expectedThumbnailNames = cleanPhysicalFiles.map { "${it.nameWithoutExtension}.jpg" }.toSet()
+            val expectedThumbnailNames =
+                cleanPhysicalFiles.map { "${it.nameWithoutExtension}$THUMBNAIL_EXTENSION" }.toSet()
             val deadline = System.currentTimeMillis() + THUMBNAIL_GC_TIME_BUDGET_MS
             var prunedCount = 0
 
@@ -501,6 +508,25 @@ class VideoFileManager(
                     }
                 }
             }
+
+            val ambientDir = getAppSpecificAlbumStorageDir(context, AMBIENT_DIR)
+            val physicalAmbientFiles = ambientDir.listFiles() ?: emptyArray()
+            val expectedAmbientNames = cleanPhysicalFiles.map { "${it.nameWithoutExtension}$AMBIENT_EXTENSION" }.toSet()
+            for (ambient in physicalAmbientFiles) {
+                if (prunedCount >= MAX_THUMBNAIL_PRUNES_PER_PASS || System.currentTimeMillis() >= deadline) {
+                    break
+                }
+                val ambientAgeMs = now - ambient.lastModified()
+                if (ambient.lastModified() > 0L && ambientAgeMs < ORPHAN_GRACE_PERIOD_MS) {
+                    continue
+                }
+                if (ambient.isFile && !ambient.name.startsWith(".") && ambient.name !in expectedAmbientNames) {
+                    if (ambient.delete()) {
+                        prunedCount++
+                        FileLogger.w(tag, "Deleting orphaned ambient backdrop: ${ambient.name}")
+                    }
+                }
+            }
         } catch (e: Exception) {
             FileLogger.e(tag, "Failed to garbage collect thumbnails", e)
         }
@@ -510,6 +536,10 @@ class VideoFileManager(
 
     companion object {
         private val fileOpsMutex = Mutex()
+        private const val THUMBNAILS_DIR = "thumbnails"
+        private const val AMBIENT_DIR = "ambient"
+        private const val THUMBNAIL_EXTENSION = ".jpg"
+        private const val AMBIENT_EXTENSION = ".ambient.jpg"
         private const val ORPHAN_GRACE_PERIOD_MS = 60_000L
         private const val MAX_THUMBNAIL_PRUNES_PER_PASS = 50
         private const val THUMBNAIL_GC_TIME_BUDGET_MS = 15L
@@ -570,7 +600,8 @@ class VideoFileManager(
                             kotlinx.coroutines.currentCoroutineContext()
                                 .ensureActive() // Allow cancellation before heavy processing
 
-                            val currentSettings = preferencesManager.getVideoSettings(fileName)
+                            // Reuse the VideoSettings snapshot to avoid IPC calls
+                            val currentSettings = setting
                             val thumbnail = if (currentSettings.primaryColor == null) {
                                 // Only decode/generate upfront if WallpaperColors haven't been extracted yet
                                 val generated = getOrGenerateThumbnail(file)
@@ -694,8 +725,7 @@ class VideoFileManager(
     fun getOrLoadThumbnailCached(videoFile: File, reqWidth: Int = 128, reqHeight: Int = 128): Bitmap? {
         getCachedThumbnail(videoFile.name)?.let { return it }
 
-        val thumbnailsDir = getAppSpecificAlbumStorageDir(context, "thumbnails")
-        val thumbnailFile = File(thumbnailsDir, "${videoFile.nameWithoutExtension}.jpg")
+        val thumbnailFile = getThumbnailFile(videoFile)
 
         if (thumbnailFile.exists()) {
             val boundsOptions = android.graphics.BitmapFactory.Options().apply {
@@ -729,8 +759,7 @@ class VideoFileManager(
      * Downsamples legacy cached files if they exceed thumbnail bounds.
      */
     fun getOrGenerateThumbnail(videoFile: File): Bitmap? {
-        val thumbnailsDir = getAppSpecificAlbumStorageDir(context, "thumbnails")
-        val thumbnailFile = File(thumbnailsDir, "${videoFile.nameWithoutExtension}.jpg")
+        val thumbnailFile = getThumbnailFile(videoFile)
 
         if (thumbnailFile.exists()) {
             val boundsOptions = android.graphics.BitmapFactory.Options().apply {
@@ -759,17 +788,105 @@ class VideoFileManager(
     }
 
     /**
-     * Deletes a video file along with its cached thumbnail from disk.
+     * Resolves a video filename directly inside the app-managed [videosDirectoryName] directory.
+     */
+    fun getVideoFile(fileName: String): File {
+        return File(getAppSpecificAlbumStorageDir(context, videosDirectoryName), fileName)
+    }
+
+    private fun getThumbnailFile(videoFile: File): File {
+        val thumbnailsDir = getAppSpecificAlbumStorageDir(context, THUMBNAILS_DIR)
+        return File(thumbnailsDir, "${videoFile.nameWithoutExtension}$THUMBNAIL_EXTENSION")
+    }
+
+    private fun getAmbientFile(videoFile: File): File {
+        val ambientDir = getAppSpecificAlbumStorageDir(context, AMBIENT_DIR)
+        return File(ambientDir, "${videoFile.nameWithoutExtension}$AMBIENT_EXTENSION")
+    }
+
+    /**
+     * Resolves a persisted media [Uri] into a physical local [File] inside app-managed storage.
+     * Supports both `file://` URIs and fallback filename lookups in [videosDirectoryName].
+     */
+    fun resolveLocalVideoFile(uri: Uri): File? {
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            return File(uri.path!!)
+        }
+        val fileName = uri.lastPathSegment
+        if (fileName.isNullOrBlank()) return null
+        return getVideoFile(fileName)
+    }
+
+    /**
+     * Gets or generates the cached ambient blurred backdrop for a local video [Uri].
+     * Returns null safely for non-file resources (e.g. Thanatosis raw assets) or missing files.
+     */
+    fun getOrGenerateAmbientBackdrop(uri: Uri): Bitmap? {
+        val videoFile = resolveLocalVideoFile(uri) ?: return null
+        if (!videoFile.exists()) return null
+        return getOrGenerateAmbientBackdrop(videoFile)
+    }
+
+    /**
+     * Gets or generates the cached ambient blurred backdrop for a local video URI string.
+     */
+    fun getOrGenerateAmbientBackdrop(uriString: String): Bitmap? {
+        if (uriString.isBlank()) return null
+        return getOrGenerateAmbientBackdrop(Uri.parse(uriString))
+    }
+
+    /**
+     * Gets a cached ambient blurred backdrop (~96x96 RGB_565) from disk, or generates and caches
+     * one Just-In-Time from the video's thumbnail if missing.
+     */
+    fun getOrGenerateAmbientBackdrop(videoFile: File): Bitmap? {
+        val ambientFile = getAmbientFile(videoFile)
+
+        if (ambientFile.exists() && ambientFile.length() > 0L) {
+            val decodeOptions = android.graphics.BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val cached = android.graphics.BitmapFactory.decodeFile(ambientFile.absolutePath, decodeOptions)
+            if (cached != null) {
+                return cached
+            }
+        }
+
+        if (!videoFile.exists()) return null
+
+        val baseThumb = getOrGenerateThumbnail(videoFile) ?: return null
+        val ambientBitmap = BlurHelper.generateAmbientBitmap(baseThumb)
+        if (baseThumb !== ambientBitmap && !baseThumb.isRecycled) {
+            baseThumb.recycle()
+        }
+
+        if (ambientBitmap != null) {
+            try {
+                java.io.FileOutputStream(ambientFile).use { out ->
+                    ambientBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, out)
+                }
+            } catch (e: Exception) {
+                FileLogger.e(tag, "Failed to cache ambient backdrop", e)
+            }
+        }
+        return ambientBitmap
+    }
+
+    /**
+     * Deletes a video file along with its cached thumbnail and ambient backdrop from disk.
      *
      * @param videoFile The video file to be deleted.
      * @return True if the physical video file was deleted, false otherwise.
      */
     fun deleteVideoAndThumbnail(videoFile: File): Boolean {
         evictCachedThumbnail(videoFile.name)
-        val thumbnailsDir = getAppSpecificAlbumStorageDir(context, "thumbnails")
-        val thumbnailFile = File(thumbnailsDir, "${videoFile.nameWithoutExtension}.jpg")
+        val thumbnailFile = getThumbnailFile(videoFile)
         if (thumbnailFile.exists()) {
             thumbnailFile.delete()
+        }
+        val ambientFile = getAmbientFile(videoFile)
+        if (ambientFile.exists()) {
+            ambientFile.delete()
         }
         return if (videoFile.exists()) videoFile.delete() else false
     }

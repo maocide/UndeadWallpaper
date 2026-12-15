@@ -66,10 +66,13 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:clipToOutline="true"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:foreground="?attr/selectableItemBackground"
                         app:cardBackgroundColor="@android:color/black"
                         app:cardCornerRadius="@dimen/preview_phone_frame_corner_radius"
                         app:strokeWidth="1.5dp"
-                        app:strokeColor="?attr/colorOutline"
+                        app:strokeColor="@color/phone_frame_border"
                         app:cardElevation="6dp">
 
                         <TextureView
@@ -393,13 +396,6 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/start_time_restart" />
-
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/start_time_random"
-                        style="@style/Widget.MaterialComponents.Chip.Choice"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/start_time_random" />
 
                 </com.google.android.material.chip.ChipGroup>
 
@@ -844,6 +840,27 @@
                         app:layout_constraintStart_toStartOf="parent"
                         app:layout_constraintTop_toTopOf="parent"
                         app:layout_constraintBottom_toBottomOf="parent" />
+
+                    <TextView
+                        android:id="@+id/badge_new_playlist_theme"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/bg_new_stamp"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:paddingTop="1dp"
+                        android:paddingBottom="1dp"
+                        android:text="@string/badge_new_stamp"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        android:letterSpacing="0.08"
+                        android:textColor="?attr/colorPrimary"
+                        android:visibility="gone"
+                        android:importantForAccessibility="no"
+                        app:layout_constraintStart_toEndOf="@id/tv_playlist_title"
+                        app:layout_constraintTop_toTopOf="@id/tv_playlist_title"
+                        app:layout_constraintBottom_toBottomOf="@id/tv_playlist_title" />
 
                     <ImageButton
                         android:id="@+id/btn_prev_page"

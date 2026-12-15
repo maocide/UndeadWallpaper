@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "org.maocide.undeadwallpaper"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "org.maocide.undeadwallpaper"
         minSdk = 31
-        targetSdk = 36
-        versionCode = 82
-        versionName = "1.4.7"
+        targetSdk = 37
+        versionCode = 90
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

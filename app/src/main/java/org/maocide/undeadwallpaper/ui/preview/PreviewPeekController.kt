@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
@@ -19,8 +20,10 @@ import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import androidx.core.view.updateLayoutParams
+import com.google.android.material.card.MaterialCardView
 import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.data.PreferencesManager
+import org.maocide.undeadwallpaper.model.BackdropMode
 import org.maocide.undeadwallpaper.model.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
@@ -42,12 +45,14 @@ import kotlin.math.sin
  */
 class PreviewPeekController(
     private val overlayContainer: ViewGroup,
-    private val peekCard: View,
+    private val peekCard: MaterialCardView,
     private val peekThumbnail: ImageView,
-    private val previewContainer: View,
-    private val sourceThumbnail: ImageView? = null,
-    private val parallaxBadge: View? = null,
-    var isParallaxEnabled: Boolean = false
+    private val peekAmbientBg: ImageView,
+    private val previewContainer: MaterialCardView,
+    private val sourceThumbnail: ImageView,
+    private val sourceAmbientBg: ImageView,
+    private val parallaxBadge: View,
+    var isParallaxEnabled: Boolean
 ) {
     private val decelerateInterpolator = DecelerateInterpolator()
     private val accelerateInterpolator = AccelerateInterpolator()
@@ -74,14 +79,16 @@ class PreviewPeekController(
         val positionY: Float,
         val brightness: Float,
         val contrast: Float,
-        val saturation: Float
+        val saturation: Float,
+        val backdropMode: BackdropMode,
+        val backdropColor: Int
     )
 
     @SuppressLint("ClickableViewAccessibility")
     fun setup() {
         overlayContainer.visibility = View.GONE
         overlayContainer.alpha = 0f
-        parallaxBadge?.visibility = if (isParallaxEnabled) View.VISIBLE else View.GONE
+        parallaxBadge.visibility = if (isParallaxEnabled) View.VISIBLE else View.GONE
 
         previewContainer.filterTouchesWhenObscured = true
         previewContainer.setOnTouchListener { v, event ->
@@ -169,6 +176,15 @@ class PreviewPeekController(
         }
     }
 
+    fun setAmbientBitmap(ambientBitmap: Bitmap?) {
+        sourceAmbientBg.setImageBitmap(ambientBitmap)
+        peekAmbientBg.setImageBitmap(ambientBitmap)
+        lastParams?.let { params ->
+            applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation)
+            applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation)
+        }
+    }
+
     fun updateTransform(
         bmp: Bitmap,
         flipHorizontal: Boolean,
@@ -180,7 +196,9 @@ class PreviewPeekController(
         positionY: Float,
         brightness: Float,
         contrast: Float,
-        saturation: Float
+        saturation: Float,
+        backdropMode: BackdropMode,
+        backdropColor: Int
     ) {
         val params = TransformParams(
             flipHorizontal = flipHorizontal,
@@ -192,19 +210,35 @@ class PreviewPeekController(
             positionY = positionY,
             brightness = brightness,
             contrast = contrast,
-            saturation = saturation
+            saturation = saturation,
+            backdropMode = backdropMode,
+            backdropColor = backdropColor
         )
         lastBitmap = bmp
         lastParams = params
 
-        // Synchronize source thumbnail (mini preview in sheet) if present
-        sourceThumbnail?.let { src ->
-            val srcW = src.width.toFloat()
-            val srcH = src.height.toFloat()
-            if (srcW > 0f && srcH > 0f) {
-                applyTransformToView(src, bmp, params, srcW, srcH)
-            }
+        if (backdropMode == BackdropMode.SOLID_COLOR) {
+            sourceAmbientBg.visibility = View.GONE
+            peekAmbientBg.visibility = View.GONE
+            previewContainer.setCardBackgroundColor(backdropColor)
+            peekCard.setCardBackgroundColor(backdropColor)
+        } else {
+            sourceAmbientBg.visibility = View.VISIBLE
+            peekAmbientBg.visibility = View.VISIBLE
+            previewContainer.setCardBackgroundColor(Color.BLACK)
+            peekCard.setCardBackgroundColor(Color.BLACK)
         }
+
+        // Synchronize source thumbnail (mini preview in sheet)
+        val srcW = sourceThumbnail.width.toFloat()
+        val srcH = sourceThumbnail.height.toFloat()
+        if (srcW > 0f && srcH > 0f) {
+            applyTransformToView(sourceThumbnail, bmp, params, srcW, srcH)
+        }
+
+        // Synchronize color grading across both ambient backdrop layers
+        applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation)
+        applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation)
 
         // Synchronize lightbox peek thumbnail
         peekThumbnail.setImageBitmap(bmp)
@@ -243,7 +277,7 @@ class PreviewPeekController(
 
     fun showPeek() {
         // Fallback: sync bitmap from source if not already populated
-        if (peekThumbnail.drawable == null && sourceThumbnail?.drawable is BitmapDrawable) {
+        if (peekThumbnail.drawable == null && sourceThumbnail.drawable is BitmapDrawable) {
             val srcBmp = (sourceThumbnail.drawable as BitmapDrawable).bitmap
             if (srcBmp != null) {
                 lastBitmap = srcBmp
@@ -264,7 +298,7 @@ class PreviewPeekController(
         overlayContainer.animate().cancel()
         peekCard.animate().cancel()
 
-        parallaxBadge?.visibility = if (isParallaxEnabled) View.VISIBLE else View.GONE
+        parallaxBadge.visibility = if (isParallaxEnabled) View.VISIBLE else View.GONE
         overlayContainer.visibility = View.VISIBLE
         overlayContainer.alpha = 0f
         peekCard.scaleX = 0.92f

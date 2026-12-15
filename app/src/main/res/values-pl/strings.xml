@@ -62,7 +62,6 @@
     <string name="error_cannot_play_video">Nie można odtworzyć tego wideo.</string>
     <string name="error_file_picker_not_available">W systemie brakuje przeglądarki plików!</string>
     <string name="error_could_not_read_video_duration">Nie udało się odczytać długości filmu.</string>
-    <string name="warning_random_start_time_delay">Tryb losowy może powodować opóźnienia</string>
     <string name="error_video_too_large">Wideo jest za duże! Maksymalna obsługiwana rozdzielczość to 4K (UHD).</string>
     <string name="error_open_settings_failed">Nie udało się otworzyć ustawień</string>
     <string name="error_no_browser">Nie można otworzyć przeglądarki</string>
@@ -91,7 +90,6 @@
     <string name="start_time_label">Gdy Widoczne</string>
     <string name="start_time_resume">Wznów</string>
     <string name="start_time_restart">Restartuj</string>
-    <string name="start_time_random">Losowo</string>
 
     <string name="breadcrumb_zoom">Przybliżenie</string>
     <string name="breadcrumb_pan">Przesunięcie</string>
@@ -143,4 +141,17 @@
     <!-- Undead Affects -->
     <string name="undead_affects_description">Reakcje fizyczne wywoływane kontaktem z powierzchnią ekranu głównego.</string>
     <string name="undead_affects_haptics_description">Reakcja wibracyjna przy kontakcie fizycznym.</string>
+
+    <!-- Preview & Theme / Backdrops -->
+    <string name="dismiss_preview">Ukryj podgląd</string>
+    <string name="restore_preview">Przywróć pływający podgląd</string>
+    <string name="breadcrumb_backdrop">Tło</string>
+    <string name="breadcrumb_accent">Akcent</string>
+    <string name="theme_header">Motyw</string>
+    <string name="backdrop_label">Płótno tła</string>
+    <string name="backdrop_mode_ambient">Rozmycie tła</string>
+    <string name="backdrop_mode_solid">Jednolity kolor</string>
+    <string name="accent_label">Akcent Material You</string>
+    <string name="accent_mode_auto">Auto paleta</string>
+    <string name="accent_mode_custom">Własny kolor</string>
 </resources>

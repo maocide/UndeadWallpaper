@@ -55,7 +55,6 @@
     <string name="error_cannot_play_video">无法播放此视频文件。</string>
     <string name="error_file_picker_not_available">系统中没有可用的文件选择器！</string>
     <string name="error_could_not_read_video_duration">无法读取视频时长。</string>
-    <string name="warning_random_start_time_delay">随机由于跳转可能会导致延迟</string>
     <string name="error_video_too_large">视频过大！最高支持的分辨率为4K（UHD）。</string>
     <string name="error_open_settings_failed">无法打开设置</string>
     <string name="error_no_browser">无法打开浏览器</string>
@@ -82,7 +81,6 @@
     <string name="start_time_label">可见时</string>
     <string name="start_time_resume">继续</string>
     <string name="start_time_restart">重新开始</string>
-    <string name="start_time_random">随机</string>
 
     <string name="breadcrumb_zoom">缩放</string>
     <string name="breadcrumb_pan">平移</string>
@@ -133,4 +131,17 @@
     <!-- Undead Affects -->
     <string name="undead_affects_description">接触主屏幕表面时触发的物理反应。</string>
     <string name="undead_affects_haptics_description">物理接触时的震动响应。</string>
+
+    <!-- Preview & Theme / Backdrops -->
+    <string name="dismiss_preview">隐藏预览</string>
+    <string name="restore_preview">恢复悬浮预览</string>
+    <string name="breadcrumb_backdrop">背景</string>
+    <string name="breadcrumb_accent">强调色</string>
+    <string name="theme_header">主题</string>
+    <string name="backdrop_label">背景画布</string>
+    <string name="backdrop_mode_ambient">环境模糊</string>
+    <string name="backdrop_mode_solid">纯色</string>
+    <string name="accent_label">Material You 强调色</string>
+    <string name="accent_mode_auto">自动调色板</string>
+    <string name="accent_mode_custom">自定义颜色</string>
 </resources>

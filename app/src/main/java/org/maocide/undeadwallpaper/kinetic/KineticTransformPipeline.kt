@@ -15,7 +15,8 @@ import org.maocide.undeadwallpaper.model.KineticEffectType
  */
 class KineticTransformPipeline(
     private val onDeltasUpdated: (deltas: KineticDeltas) -> Unit,
-    private val requestRender: () -> Unit
+    private val requestRender: () -> Unit,
+    private val onActiveStateChanged: (isActive: Boolean) -> Unit
 ) {
     var effectType: KineticEffectType = KineticEffectType.NONE
         set(value) {
@@ -76,6 +77,7 @@ class KineticTransformPipeline(
                 requestRender()
                 isTicking = false
                 lastFrameNanos = 0L
+                onActiveStateChanged(false)
             }
         }
     }
@@ -103,6 +105,7 @@ class KineticTransformPipeline(
         if (!isTicking) {
             isTicking = true
             lastFrameNanos = 0L
+            onActiveStateChanged(true)
             Choreographer.getInstance().postFrameCallback(frameCallback)
         }
         return true
@@ -116,6 +119,7 @@ class KineticTransformPipeline(
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             isTicking = false
             lastFrameNanos = 0L
+            onActiveStateChanged(false)
         }
         bounceEffect.reset()
         joltEffect.reset()

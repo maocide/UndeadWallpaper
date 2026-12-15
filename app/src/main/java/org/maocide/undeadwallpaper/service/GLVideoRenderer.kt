@@ -1,19 +1,26 @@
 package org.maocide.undeadwallpaper.service
 
+import org.maocide.undeadwallpaper.model.BackdropMode
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.RenderTransforms
 import org.maocide.undeadwallpaper.model.VideoSettings
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
+import org.maocide.undeadwallpaper.render.AmbientBackdropLayer
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 import org.maocide.undeadwallpaper.render.RenderShaders
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import org.maocide.undeadwallpaper.BuildConfig
 import java.security.MessageDigest
 import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLExt
 import android.opengl.EGLExt.EGL_RECORDABLE_ANDROID
 import android.opengl.GLES20
 import android.opengl.Matrix
@@ -44,7 +51,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-class GLVideoRenderer(private val context: Context, private val onGlContextLost: (() -> Unit)? = null) {
+class GLVideoRenderer(
+    private val context: Context,
+    initialPresentationTimeEnabled: Boolean,
+    private val onGlContextLost: (() -> Unit)? = null
+) {
 
     private val tag: String = javaClass.simpleName
 
@@ -53,6 +64,8 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     private var eglContext: EGLContext? = EGL10.EGL_NO_CONTEXT
     private var eglSurface: EGLSurface? = EGL10.EGL_NO_SURFACE
     private var egl: EGL10? = null
+    private var egl14Display: android.opengl.EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var egl14Surface: android.opengl.EGLSurface = EGL14.EGL_NO_SURFACE
 
     // Surface stuff
     private var surfaceTexture: SurfaceTexture? = null
@@ -69,12 +82,15 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
 
     @Volatile
     private var videoWidth = 0
+
     @Volatile
     private var videoHeight = 0
     private val mvpMatrix = FloatArray(16)
     private val stMatrix = FloatArray(16)
 
-    private val glExecutor = Executors.newSingleThreadExecutor()
+    private val glExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "GLUndeadThread")
+    }
     private val glDispatcher = glExecutor.asCoroutineDispatcher()
     private val renderScope = CoroutineScope(glDispatcher + Job())
 
@@ -106,6 +122,11 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     @Volatile
     private var isTransitioning = false
 
+    // Forward ExoPlayer's releaseTimeNs to SurfaceFlinger during steady playback, but bypass
+    // during interactive 60-120 Hz kinetic/parallax bursts to avoid BufferQueue head-of-line blocking.
+    @Volatile
+    private var usePresentationTimestamps = initialPresentationTimeEnabled
+
     // Preview watermark overlay
     @Volatile
     private var isPreview = false
@@ -116,6 +137,14 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     private var isThanatosisZeroDecoder = false
     private val thanatosisOverlay by lazy { ThanatosisOverlay(context) }
 
+    // Tier 2 Ambient Blurred Video Backdrop layer (GL_TEXTURE2)
+    private val ambientBackdrop = AmbientBackdropLayer()
+    private var isViewportOccluded = false
+
+    fun setAmbientBackdrop(bitmap: Bitmap?) {
+        ambientBackdrop.setBitmap(bitmap)
+    }
+
     fun setThanatosisZeroDecoder(enabled: Boolean) {
         if (isThanatosisZeroDecoder != enabled) {
             isThanatosisZeroDecoder = enabled
@@ -124,6 +153,8 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     }
 
     private var programId = 0
+    private var vertexBufferId = 0
+    private var isMainProgramStateDirty = true
     private var maPositionHandle = 0
     private var maTextureHandle = 0
     private var muMVPMatrixHandle = 0
@@ -143,11 +174,14 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     // Triple-Buffer Mailbox for thread-safe lock-free transform handoff (0 GC allocations)
     // Producer state & write buffer (Service / Main thread only)
     private val producerState = RenderTransforms()
+    private var baseSettings: VideoSettings? = null
+    private var baseEffectiveLumaScale: Float = 1.0f
     private var writeBuffer = RenderTransforms()
     private val sharedMailbox = AtomicReference(RenderTransforms())
 
     // Consumer state (GL Render thread only)
     private var readBuffer = RenderTransforms()
+
     @Volatile
     private var hasNewTransforms = false
 
@@ -183,8 +217,13 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
         saturation: Float,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
-        parallaxX: Float = producerState.parallaxX
+        parallaxX: Float = producerState.parallaxX,
+        backdropMode: BackdropMode,
+        clearR: Float,
+        clearG: Float,
+        clearB: Float
     ) {
+        baseSettings = null
         producerState.set(
             scalingMode = scalingMode,
             translateX = translateX,
@@ -196,11 +235,13 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
             saturation = saturation,
             flipHorizontal = flipHorizontal,
             flipVertical = flipVertical,
-            parallaxX = parallaxX
+            parallaxX = parallaxX,
+            backdropMode = backdropMode,
+            clearR = clearR,
+            clearG = clearG,
+            clearB = clearB
         )
-        writeBuffer.copyFrom(producerState)
-        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-        hasNewTransforms = true
+        commitProducerState()
     }
 
     /**
@@ -214,63 +255,47 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
         effectiveLumaScale: Float,
         parallaxX: Float = producerState.parallaxX
     ) {
+        baseSettings = settings
+        baseEffectiveLumaScale = effectiveLumaScale
         producerState.synthesize(
             settings = settings,
             deltas = deltas,
             effectiveLumaScale = effectiveLumaScale,
             parallaxX = parallaxX
         )
-        writeBuffer.copyFrom(producerState)
-        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-        hasNewTransforms = true
+        commitProducerState()
     }
 
-    fun setScalingMode(mode: ScalingMode) {
-        if (producerState.scalingMode != mode) {
-            FileLogger.i(tag, "Scaling Mode changed to: $mode")
-            producerState.scalingMode = mode
-            writeBuffer.copyFrom(producerState)
-            writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-            hasNewTransforms = true
-        }
-    }
-
-    fun setTransforms(
-        x: Float,
-        y: Float,
-        zoom: Float,
-        rotation: Float,
-        flipHorizontal: Boolean = false,
-        flipVertical: Boolean = false
-    ) {
-        producerState.translateX = x
-        producerState.translateY = y
-        producerState.zoom = zoom
-        producerState.rotation = rotation
-        producerState.flipHorizontal = flipHorizontal
-        producerState.flipVertical = flipVertical
-        writeBuffer.copyFrom(producerState)
-        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-        hasNewTransforms = true
-    }
-
-    fun setBrightness(brightness: Float) {
-        producerState.brightness = brightness
-        writeBuffer.copyFrom(producerState)
-        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-        hasNewTransforms = true
+    /**
+     * Re-synthesizes kinetic deltas against the last verified [VideoSettings] snapshot
+     * pushed via [publishTransforms], locking in 0 heap allocations and 0 Keystore/prefs IPC
+     * during 60-120Hz Choreographer animation ticks.
+     */
+    fun publishKineticDeltas(deltas: KineticDeltas) {
+        val settings = baseSettings ?: return
+        producerState.synthesize(
+            settings = settings,
+            deltas = deltas,
+            effectiveLumaScale = baseEffectiveLumaScale,
+            parallaxX = producerState.parallaxX
+        )
+        commitProducerState()
     }
 
     fun setParallaxOffset(xOffsetFromCenter: Float) {
         if (producerState.parallaxX != xOffsetFromCenter) {
             producerState.parallaxX = xOffsetFromCenter
-            writeBuffer.copyFrom(producerState)
-            writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-            hasNewTransforms = true
+            commitProducerState()
             if (!isTransitioning) {
                 requestRender() // Force a draw even if paused!
             }
         }
+    }
+
+    private fun commitProducerState() {
+        writeBuffer.copyFrom(producerState)
+        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
+        hasNewTransforms = true
     }
 
     /**
@@ -305,6 +330,20 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     }
 
     /**
+     * Blocks the calling background thread until the GL thread finishes tearing down EGL
+     * (`eglDestroySurface`), ensuring the underlying `SurfaceHolder` BufferQueue is unlocked
+     * before a software `Canvas` producer attempts to attach.
+     */
+    fun awaitRelease(timeoutMs: Long): Boolean {
+        return try {
+            glExecutor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
+    /**
      * Forces the GL thread to render a frame immediately.
      * This is useful when visual settings (like zoom or position) are changed
      * while the video player is paused, preventing the screen from appearing stuck
@@ -322,6 +361,10 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     }
 
     fun isTransitioning(): Boolean = isTransitioning
+
+    fun setPresentationTimeEnabled(enabled: Boolean) {
+        this.usePresentationTimestamps = enabled
+    }
 
     fun setIsPreview(preview: Boolean) {
         if (this.isPreview != preview) {
@@ -383,6 +426,7 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     private suspend fun renderLoop() {
         // Tracks the need to reset render state
         var needsReinit = false
+        var lastPresentedVideoTimestampNs = 0L
 
         try {
             for (signal in renderSignal) {
@@ -402,11 +446,13 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
                     needsReinit = false
                 }
 
+                var videoFrameTimestampNs = 0L
                 try {
                     // Update texture MUST happen on the thread with the EGL Context
                     if (!isThanatosisZeroDecoder) {
                         surfaceTexture?.updateTexImage()
                         surfaceTexture?.getTransformMatrix(stMatrix)
+                        videoFrameTimestampNs = surfaceTexture?.timestamp ?: 0L
                     }
                 } catch (e: Exception) {
                     // This often happens when the video player is stopped/released
@@ -425,16 +471,32 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
                 if (hasNewTransforms) {
                     latchTransforms()
                     isPendingMatrixUpdate = true
+                    isMainProgramStateDirty = true
                 }
 
                 if (isPendingMatrixUpdate) {
                     updateMatrix()
                     isPendingMatrixUpdate = false
+                    isMainProgramStateDirty = true
                 }
 
                 // The Draw Call
                 try {
                     drawFrame()
+
+                    // Send video timestamps
+                    if (videoFrameTimestampNs > 0L && videoFrameTimestampNs != lastPresentedVideoTimestampNs) {
+                        if (usePresentationTimestamps) {
+                            val nowNs = System.nanoTime()
+                            if (abs(videoFrameTimestampNs - nowNs) < PRESENTATION_TIME_SANITY_WINDOW_NS &&
+                                egl14Display != EGL14.EGL_NO_DISPLAY &&
+                                egl14Surface != EGL14.EGL_NO_SURFACE
+                            ) {
+                                EGLExt.eglPresentationTimeANDROID(egl14Display, egl14Surface, videoFrameTimestampNs)
+                            }
+                        }
+                        lastPresentedVideoTimestampNs = videoFrameTimestampNs
+                    }
                     val swapResult = egl?.eglSwapBuffers(eglDisplay, eglSurface)
 
                     // Check if Swap failed (Context Lost)
@@ -464,45 +526,74 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     }
 
     private fun drawFrame() {
-        GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
-        GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_COLOR_BUFFER_BIT)
-        GLES20.glUseProgram(programId)
+        if (isMainProgramStateDirty) {
+            val calFactor = ColorMathHelper.computeCalibrationAttenuation(hardwareCalibrationOffset)
+            GLES20.glClearColor(
+                readBuffer.clearR * calFactor,
+                readBuffer.clearG * calFactor,
+                readBuffer.clearB * calFactor,
+                1.0f
+            )
+        }
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-        triangleVertices.position(0)
-        GLES20.glVertexAttribPointer(maPositionHandle, 3, GLES20.GL_FLOAT, false, 20, triangleVertices)
-        GLES20.glEnableVertexAttribArray(maPositionHandle)
+        if (!isThanatosisZeroDecoder && !isViewportOccluded && readBuffer.backdropMode == BackdropMode.AMBIENT_BLUR) {
+            ambientBackdrop.draw(
+                viewportWidth = viewportWidth,
+                viewportHeight = viewportHeight,
+                brightness = readBuffer.brightness,
+                contrast = readBuffer.contrast,
+                saturation = readBuffer.saturation,
+                hardwareCalibrationOffset = hardwareCalibrationOffset,
+                baseProgramId = programId
+            )
+            isMainProgramStateDirty = true
+        }
 
-        triangleVertices.position(3)
-        GLES20.glVertexAttribPointer(maTextureHandle, 2, GLES20.GL_FLOAT, false, 20, triangleVertices)
-        GLES20.glEnableVertexAttribArray(maTextureHandle)
+        if (isMainProgramStateDirty) {
+            GLES20.glUseProgram(programId)
 
-        GLES20.glUniformMatrix4fv(muMVPMatrixHandle, 1, false, mvpMatrix, 0)
-        GLES20.glUniformMatrix4fv(muSTMatrixHandle, 1, false, stMatrix, 0)
-        GLES20.glUniform1f(muBrightnessHandle, readBuffer.brightness)
-        GLES20.glUniform1f(muContrastHandle, readBuffer.contrast)
-        GLES20.glUniform1f(muSaturationHandle, readBuffer.saturation)
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
+            GLES20.glVertexAttribPointer(maPositionHandle, 3, GLES20.GL_FLOAT, false, 20, 0)
+            GLES20.glEnableVertexAttribArray(maPositionHandle)
+            GLES20.glVertexAttribPointer(maTextureHandle, 2, GLES20.GL_FLOAT, false, 20, 12)
+            GLES20.glEnableVertexAttribArray(maTextureHandle)
+            // Unbind GL_ARRAY_BUFFER after latching attrib pointers so client-side overlay draws stay safe
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glUniformMatrix4fv(muMVPMatrixHandle, 1, false, mvpMatrix, 0)
+            GLES20.glUniform1f(muBrightnessHandle, readBuffer.brightness)
+            GLES20.glUniform1f(muContrastHandle, readBuffer.contrast)
+            GLES20.glUniform1f(muSaturationHandle, readBuffer.saturation)
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            if (textureId != 0 && !isThanatosisZeroDecoder) {
+                GLES20.glBindTexture(36197, textureId) // GL_TEXTURE_EXTERNAL_OES
+            }
+            isMainProgramStateDirty = false
+        }
+
         if (textureId != 0 && !isThanatosisZeroDecoder) {
-            GLES20.glBindTexture(36197, textureId) // GL_TEXTURE_EXTERNAL_OES
+            GLES20.glUniformMatrix4fv(muSTMatrixHandle, 1, false, stMatrix, 0)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
 
         if (isThanatosisZeroDecoder) {
             thanatosisOverlay.draw(viewportWidth, viewportHeight, programId)
+            isMainProgramStateDirty = true
         }
 
         if (isPreview) {
             badgeOverlay.draw(viewportWidth, viewportHeight, programId)
+            isMainProgramStateDirty = true
         }
     }
 
     // ============================================================================
     // FORENSIC GEOMETRY CONTRACT:
-    // The rotation, bounding box, scaling modes (FIT/FILL/STRETCH), and translation
-    // equations here are mirrored in 2D View pixel space inside
-    // VideoSettingsSheet.applyPreviewTransform().
-    // If modifying projection or aspect math here, keep both in sync!
+    // Rotation, bounding box, scaling modes (FIT/FILL/STRETCH), and translation
+    // math are unified in RenderGeometryCalculator.computeMvpMatrix() and mirrored
+    // in 2D View pixel space via RenderGeometryCalculator.computeCanvasMatrix().
     // ============================================================================
     private fun updateMatrix() {
         RenderGeometryCalculator.computeMvpMatrix(
@@ -517,6 +608,16 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
             hardwareCalibrationOffset = hardwareCalibrationOffset,
             scratchProjectionMatrix = projectionMatrix,
             scratchViewMatrix = viewMatrix
+        )
+        isViewportOccluded = RenderGeometryCalculator.isViewportFullyOccluded(
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            logicalScreenWidth = screenWidth,
+            logicalScreenHeight = screenHeight,
+            transforms = readBuffer,
+            hardwareCalibrationOffset = hardwareCalibrationOffset
         )
     }
 
@@ -592,7 +693,10 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
             ) && numConfig[0] > 0
         ) {
             config = configs[0]
-            FileLogger.i(tag, if (isPreview) "Using EGL_RGBA_8888 (Preview) config" else "Using EGL_RGBA_8888_RECORDABLE config")
+            FileLogger.i(
+                tag,
+                if (isPreview) "Using EGL_RGBA_8888 (Preview) config" else "Using EGL_RGBA_8888_RECORDABLE config"
+            )
         } else if (egl!!.eglChooseConfig(
                 eglDisplay,
                 fallbackConfigSpec,
@@ -602,7 +706,10 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
             ) && numConfig[0] > 0
         ) {
             config = configs[0]
-            FileLogger.i(tag, if (isPreview) "Using EGL_RGB_565 (Preview) config" else "Using EGL_RGB_565_RECORDABLE config")
+            FileLogger.i(
+                tag,
+                if (isPreview) "Using EGL_RGB_565 (Preview) config" else "Using EGL_RGB_565_RECORDABLE config"
+            )
         } else if (egl!!.eglChooseConfig(eglDisplay, configSpecRGB565, configs, 1, numConfig) && numConfig[0] > 0) {
             config = configs[0]
             FileLogger.i(tag, "Using EGL_RGB_565 fallback config")
@@ -624,6 +731,9 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
         if (!egl!!.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
             throw IllegalStateException("eglMakeCurrent failed")
         }
+
+        egl14Display = EGL14.eglGetCurrentDisplay()
+        egl14Surface = EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW)
 
         // Paint It Black: Instantly clear & swap a pitch-black frame (#000000).
         // Purges uninitialized Gralloc buffers (preventing YUV 0,0,0 neon green) before ExoPlayer wakes up!
@@ -662,6 +772,22 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
             GLES20.glUniform1i(sTextureHandle, 0)
         }
 
+        val vbos = IntArray(1)
+        GLES20.glGenBuffers(1, vbos, 0)
+        vertexBufferId = vbos[0]
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, vertexBufferId)
+        triangleVertices.position(0)
+        GLES20.glBufferData(
+            GLES20.GL_ARRAY_BUFFER,
+            triangleVerticesData.size * 4,
+            triangleVertices,
+            GLES20.GL_STATIC_DRAW
+        )
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+        isMainProgramStateDirty = true
+
+        ambientBackdrop.initGL(programId)
+
         if (isPreview) {
             badgeOverlay.initGL(programId)
         }
@@ -670,18 +796,26 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
     }
 
     private fun releaseGL() {
+        ambientBackdrop.release(recycleBitmaps = true)
         badgeOverlay.release()
         thanatosisOverlay.release()
 
         if (eglDisplay !== EGL10.EGL_NO_DISPLAY) {
+            if (vertexBufferId != 0) {
+                GLES20.glDeleteBuffers(1, intArrayOf(vertexBufferId), 0)
+                vertexBufferId = 0
+            }
             egl!!.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
             egl!!.eglDestroySurface(eglDisplay, eglSurface)
             egl!!.eglDestroyContext(eglDisplay, eglContext)
             egl!!.eglTerminate(eglDisplay)
         }
+        isMainProgramStateDirty = true
         eglDisplay = EGL10.EGL_NO_DISPLAY
         eglContext = EGL10.EGL_NO_CONTEXT
         eglSurface = EGL10.EGL_NO_SURFACE
+        egl14Display = EGL14.EGL_NO_DISPLAY
+        egl14Surface = EGL14.EGL_NO_SURFACE
         videoSurface?.release()
         surfaceTexture?.release() // Release texture explicitly
         videoSurface = null
@@ -836,5 +970,11 @@ class GLVideoRenderer(private val context: Context, private val onGlContextLost:
         } catch (_: Exception) {
             20000f
         }
+    }
+
+    companion object {
+        // Guardrail: only forward SurfaceTexture timestamps that lie in the CLOCK_MONOTONIC
+        // domain near System.nanoTime() (ignoring 0-based media PTS from non-standard decoders).
+        private const val PRESENTATION_TIME_SANITY_WINDOW_NS = 500_000_000L
     }
 }

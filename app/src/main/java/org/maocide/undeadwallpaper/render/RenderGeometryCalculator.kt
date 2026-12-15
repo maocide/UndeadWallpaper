@@ -4,6 +4,7 @@ import android.graphics.Matrix
 import android.opengl.Matrix as GlMatrix
 import org.maocide.undeadwallpaper.model.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
+import org.maocide.undeadwallpaper.model.VideoSettings
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -136,6 +137,7 @@ object RenderGeometryCalculator {
             videoWidth == 0 || videoHeight == 0
         ) {
             GlMatrix.setIdentityM(outMvpMatrix, 0)
+            GlMatrix.translateM(outMvpMatrix, 0, hardwareCalibrationOffset, 0f, 0f)
             return
         }
 
@@ -195,6 +197,131 @@ object RenderGeometryCalculator {
 
         // Combine MVP = Projection * View
         GlMatrix.multiplyMM(outMvpMatrix, 0, scratchProjectionMatrix, 0, scratchViewMatrix, 0)
+    }
+
+    /**
+     * Exact, zero-allocation geometric occlusion check determining whether the transformed
+     * foreground video quad completely covers the physical viewport.
+     *
+     * Because any 2D affine transformation of a rectangle is convex, the transformed video quad
+     * covers the viewport rectangle [-viewportWidth/2, +viewportWidth/2] x [-viewportHeight/2, +viewportHeight/2]
+     * if and only if all 4 viewport corners map inside the unrotated video bounds [-videoWidth/2, +videoWidth/2] x [-videoHeight/2, +videoHeight/2].
+     *
+     * Zero-Compromise Contract: [hardwareCalibrationOffset] is mandatory.
+     */
+    fun isViewportFullyOccluded(
+        videoWidth: Int,
+        videoHeight: Int,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        logicalScreenWidth: Int,
+        logicalScreenHeight: Int,
+        transforms: RenderTransforms,
+        hardwareCalibrationOffset: Float
+    ): Boolean {
+        if (logicalScreenWidth <= 0 || logicalScreenHeight <= 0 ||
+            viewportWidth <= 0 || viewportHeight <= 0 ||
+            videoWidth <= 0 || videoHeight <= 0
+        ) {
+            return false
+        }
+
+        val (currentWidthPx, currentHeightPx) = calculateRotatedBoundingBox(
+            videoWidth.toFloat(),
+            videoHeight.toFloat(),
+            transforms.rotation
+        )
+        if (currentWidthPx <= 0f || currentHeightPx <= 0f) return false
+
+        val scaleRatioX = logicalScreenWidth.toFloat() / currentWidthPx
+        val scaleRatioY = logicalScreenHeight.toFloat() / currentHeightPx
+
+        val (globalScaleX, globalScaleY) = calculateEffectiveScale(
+            transforms.scalingMode,
+            scaleRatioX,
+            scaleRatioY,
+            transforms.zoom
+        )
+        if (globalScaleX <= 0.0001f || globalScaleY <= 0.0001f) return false
+
+        val userTransPx = transforms.translateX * (logicalScreenWidth / 2f)
+        val parallaxTransPx = calculateParallaxTranslation(
+            transforms.parallaxX,
+            currentWidthPx,
+            globalScaleX,
+            logicalScreenWidth.toFloat()
+        )
+        val transX = userTransPx + parallaxTransPx + hardwareCalibrationOffset
+        val transY = transforms.translateY * (logicalScreenHeight / 2f)
+
+        // Inverse rotation of (rotation = -transforms.rotation) is +transforms.rotation
+        val angleRad = Math.toRadians(transforms.rotation.toDouble())
+        val cosA = cos(angleRad).toFloat()
+        val sinA = sin(angleRad).toFloat()
+
+        val halfViewportW = viewportWidth / 2f
+        val halfViewportH = viewportHeight / 2f
+        val halfVideoW = (videoWidth / 2f) + 0.5f
+        val halfVideoH = (videoHeight / 2f) + 0.5f
+
+        // Test all 4 viewport corners: (-W/2, -H/2), (+W/2, -H/2), (-W/2, +H/2), (+W/2, +H/2)
+        for (ix in -1..1 step 2) {
+            val vx = ix * halfViewportW
+            val sx = (vx - transX) / globalScaleX
+            for (iy in -1..1 step 2) {
+                val vy = iy * halfViewportH
+                val sy = (vy - transY) / globalScaleY
+
+                val localX = (sx * cosA) - (sy * sinA)
+                val localY = (sx * sinA) + (sy * cosA)
+
+                if (abs(localX) > halfVideoW || abs(localY) > halfVideoH) {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Determines whether the backdrop canvas behind [settings] can potentially be seen
+     * on a viewport of `[viewportWidth] x [viewportHeight]`.
+     *
+     * Delegates directly to [isViewportFullyOccluded] as the single source of truth.
+     * Conservatively returns `true` when parallax is enabled (page swipes can expose edges)
+     * or when either viewport or video dimensions are unrecorded.
+     */
+    fun isBackdropPotentiallyVisible(
+        settings: VideoSettings,
+        viewportWidth: Int,
+        viewportHeight: Int,
+        isParallaxEnabled: Boolean
+    ): Boolean {
+        if (isParallaxEnabled) return true
+
+        val videoW = settings.width ?: 0
+        val videoH = settings.height ?: 0
+        if (viewportWidth <= 0 || viewportHeight <= 0 || videoW <= 0 || videoH <= 0) return true
+
+        val transforms = RenderTransforms(
+            scalingMode = settings.scalingMode,
+            translateX = settings.positionX,
+            translateY = settings.positionY,
+            zoom = settings.zoom,
+            rotation = settings.rotation,
+            flipHorizontal = settings.flipHorizontal,
+            flipVertical = settings.flipVertical
+        )
+        return !isViewportFullyOccluded(
+            videoWidth = videoW,
+            videoHeight = videoH,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            logicalScreenWidth = viewportWidth,
+            logicalScreenHeight = viewportHeight,
+            transforms = transforms,
+            hardwareCalibrationOffset = 0f
+        )
     }
 
     /**

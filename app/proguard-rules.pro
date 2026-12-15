@@ -22,3 +22,14 @@
 
 # Keep serialized data models and enums to prevent SharedPreferences crashes on update
 -keep class org.maocide.undeadwallpaper.model.** { *; }
+
+# Strip all FileLogger call sites and diagnostic string literals in release builds
+-assumenosideeffects class org.maocide.undeadwallpaper.utils.FileLogger {
+    public void init(...);
+    public void setLoggingEnabled(...);
+    public void clearLog(...);
+    public void d*(...);
+    public void i*(...);
+    public void w*(...);
+    public void e*(...);
+}

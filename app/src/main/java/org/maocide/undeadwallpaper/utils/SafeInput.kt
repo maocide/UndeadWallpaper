@@ -31,14 +31,14 @@ fun View.setSafeOnClickListener(
         val flags = event.flags
         val activity = v.context as? Activity
 
-        // Obscuration Check: Drop immediately if fully or partially obscured
+        // Ignore touch events while window is obscured
         if ((flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0 ||
             (flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0
         ) {
             return@setOnTouchListener true
         }
 
-        // Hardware device check: Drop invalid hardware device touch injection in release builds
+        // Filter non-physical pointer devices in release builds
         if (!BuildConfig.DEBUG) {
             val device = event.device
             if (device != null && device.isVirtual) {
@@ -73,15 +73,13 @@ fun View.setSafeOnClickListener(
         val nowUptime = SystemClock.uptimeMillis()
         val nowRealtime = SystemClock.elapsedRealtime()
 
-        // Touch Provenance Token: Verify that click originates from recent physical touch
-        // Unless TalkBack / touch exploration is legitimately enabled by the user or running under debug test harness
+        // Verify click originates from recent touch unless touch exploration or debug build is active
         val accessibilityManager = v.context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         val isTouchExploration = accessibilityManager?.isTouchExplorationEnabled == true
 
         val hasPhysicalProvenance = (nowUptime - lastPhysicalTouchUpTime) in 0..200L
 
         if (!hasPhysicalProvenance && !isTouchExploration && !BuildConfig.DEBUG) {
-            // Block inauthentic input via AccessibilityNodeInfo or reflection
             return@setOnClickListener
         }
 
@@ -107,14 +105,14 @@ fun View.preventDoubleInput(minTapDurationMs: Long = 10L) {
         val flags = event.flags
         val activity = v.context as? Activity
 
-        // Obscuration Check: Drop immediately if fully or partially obscured (anti-tapjacking)
+        // Ignore touch events while window is obscured
         if ((flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0 ||
             (flags and MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0
         ) {
             return@setOnTouchListener true
         }
 
-        // Hardware device check: Drop virtual device touch injection in release builds
+        // Filter non-physical pointer devices in release builds
         if (!BuildConfig.DEBUG) {
             val device = event.device
             if (device != null && device.isVirtual) {

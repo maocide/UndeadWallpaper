@@ -1,5 +1,7 @@
 package org.maocide.undeadwallpaper.utils
 
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -139,5 +141,306 @@ class MediaAnalyzerTest {
 
         val randomBytes = byteArrayOf(0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08)
         assertFalse("Arbitrary bytes should return false", MediaAnalyzer.isStaticImageHeader(randomBytes))
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders rejects upscaled portrait 1600x2400@48 when HW and SW decoders reject it`() {
+        val pixel3aDecoders = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.qti.avc.decoder",
+                isHardwareAccelerated = true,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = false
+            ),
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.avc.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = true
+            )
+        )
+        assertFalse(
+            "1600x2400@48 must be rejected when no decoder supports size and rate",
+            MediaAnalyzer.isStreamSupportedByDecoders(1600, 2400, 48.0, pixel3aDecoders)
+        )
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders accepts 1600x2400@48 when a flagship hardware decoder supports it`() {
+        val flagshipDecoders = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.exynos.h264.decoder",
+                isHardwareAccelerated = true,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = true
+            ),
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.avc.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = true
+            )
+        )
+        assertTrue(
+            "1600x2400@48 must be allowed on devices whose hardware VPU supports it",
+            MediaAnalyzer.isStreamSupportedByDecoders(1600, 2400, 48.0, flagshipDecoders)
+        )
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders rejects 4K30 High 5_1 when HW size passes but profileLevel fails`() {
+        val pixel3a4k30 = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.qti.avc.decoder",
+                isHardwareAccelerated = true,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = false
+            ),
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.avc.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = true
+            )
+        )
+        assertFalse(
+            "4K30 High 5.1 must be rejected when HW fails profile/level and SW fails size/rate",
+            MediaAnalyzer.isStreamSupportedByDecoders(3840, 2160, 30.0, pixel3a4k30)
+        )
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders rejects heavy SW-only fallback exceeding 1080p30 budget`() {
+        val permissiveSwOnly = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.qti.avc.decoder",
+                isHardwareAccelerated = true,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = true
+            ),
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.avc.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = true
+            )
+        )
+        assertFalse(
+            "Heavy 1600x2400@48 stream must not fall back to CPU software decode",
+            MediaAnalyzer.isStreamSupportedByDecoders(1600, 2400, 48.0, permissiveSwOnly)
+        )
+        assertFalse(
+            "4K60 SW-only stream without HW decoder must be rejected",
+            MediaAnalyzer.isStreamSupportedByDecoders(
+                3840,
+                2160,
+                60.0,
+                listOf(
+                    MediaAnalyzer.DecoderCapabilitySnapshot(
+                        name = "c2.android.av1.decoder",
+                        isHardwareAccelerated = false,
+                        supportsSize = true,
+                        supportsSizeAndRate = true,
+                        supportsProfileLevel = true
+                    )
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders allows small odd-dimension alignment fallback and lightweight SW-only clips`() {
+        val alignmentFallbackDecoders = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.qti.avc.decoder",
+                isHardwareAccelerated = true,
+                supportsSize = false,
+                supportsSizeAndRate = false,
+                supportsProfileLevel = true
+            ),
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.avc.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = true
+            )
+        )
+        assertTrue(
+            "Small non-aligned 735x1023@30 clip should still be allowed via SW fallback",
+            MediaAnalyzer.isStreamSupportedByDecoders(735, 1023, 30.0, alignmentFallbackDecoders)
+        )
+
+        val swOnlyAv1 = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.av1.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = true
+            )
+        )
+        assertTrue(
+            "Lightweight 720x1280@30 AV1 clip should be allowed on SW decoder",
+            MediaAnalyzer.isStreamSupportedByDecoders(720, 1280, 30.0, swOnlyAv1)
+        )
+    }
+
+    @Test
+    fun `isStreamSupportedByDecoders handles missing frame rate and empty decoder lists`() {
+        val swOnly = listOf(
+            MediaAnalyzer.DecoderCapabilitySnapshot(
+                name = "c2.android.vp8.decoder",
+                isHardwareAccelerated = false,
+                supportsSize = true,
+                supportsSizeAndRate = true,
+                supportsProfileLevel = true
+            )
+        )
+        assertTrue(
+            "1080p clip with unknown fps should pass SW pixel budget",
+            MediaAnalyzer.isStreamSupportedByDecoders(1080, 1920, null, swOnly)
+        )
+        assertFalse(
+            "Oversized 1600x2400 clip with unknown fps should fail SW pixel budget",
+            MediaAnalyzer.isStreamSupportedByDecoders(1600, 2400, null, swOnly)
+        )
+        assertFalse(
+            "Unknown codec with zero matching decoders must be rejected",
+            MediaAnalyzer.isStreamSupportedByDecoders(720, 1280, 30.0, emptyList())
+        )
+    }
+
+    @Test
+    fun `isProfileLevelSupported fails open on missing metadata and enforces AVC levels`() {
+        val pixel3aAvcLevels = listOf(
+            MediaAnalyzer.ProfileLevelEntry(
+                MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel5
+            ),
+            MediaAnalyzer.ProfileLevelEntry(
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel5
+            )
+        )
+
+        // Missing profile or empty decoder profileLevels -> fail open
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(MediaFormat.MIMETYPE_VIDEO_AVC, null, null, pixel3aAvcLevels)
+        )
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel51,
+                emptyList()
+            )
+        )
+
+        // 1080p60 High 4.2 -> PASS; 4K30 High 5.1 -> REJECT
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel42,
+                pixel3aAvcLevels
+            )
+        )
+        assertFalse(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel51,
+                pixel3aAvcLevels
+            )
+        )
+
+        // Subset profile normalization (ConstrainedHigh -> High, ConstrainedBaseline -> Baseline)
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel42,
+                pixel3aAvcLevels
+            )
+        )
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
+                null,
+                pixel3aAvcLevels
+            )
+        )
+
+        // High10 / High444 must NOT be normalized to 8-bit High
+        assertFalse(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaCodecInfo.CodecProfileLevel.AVCProfileHigh10,
+                MediaCodecInfo.CodecProfileLevel.AVCLevel4,
+                pixel3aAvcLevels
+            )
+        )
+    }
+
+    @Test
+    fun `isProfileLevelSupported handles HEVC Main vs High tiers and VP8 safely`() {
+        val hevcMainOnly = listOf(
+            MediaAnalyzer.ProfileLevelEntry(
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
+                MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel5
+            )
+        )
+
+        // Main Tier 4.1 passes on Main Tier 5.0 decoder
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_HEVC,
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
+                MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41,
+                hevcMainOnly
+            )
+        )
+        // MainStill normalizes to Main
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_HEVC,
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMainStill,
+                MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel4,
+                hevcMainOnly
+            )
+        )
+        // High Tier 4.1 must NOT pass on a Main-Tier-only 5.0 decoder
+        assertFalse(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_HEVC,
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain,
+                MediaCodecInfo.CodecProfileLevel.HEVCHighTierLevel41,
+                hevcMainOnly
+            )
+        )
+        // VP8 filter versions are not hierarchical levels
+        assertTrue(
+            MediaAnalyzer.isProfileLevelSupported(
+                MediaFormat.MIMETYPE_VIDEO_VP8,
+                MediaCodecInfo.CodecProfileLevel.VP8ProfileMain,
+                MediaCodecInfo.CodecProfileLevel.VP8Level_Version3,
+                listOf(
+                    MediaAnalyzer.ProfileLevelEntry(
+                        MediaCodecInfo.CodecProfileLevel.VP8ProfileMain,
+                        MediaCodecInfo.CodecProfileLevel.VP8Level_Version0
+                    )
+                )
+            )
+        )
     }
 }

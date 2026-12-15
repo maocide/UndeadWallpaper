@@ -2,6 +2,7 @@ package org.maocide.undeadwallpaper.model
 
 import android.content.Context
 import org.maocide.undeadwallpaper.R
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.math.pow
@@ -29,7 +30,10 @@ data class VideoSettings(
     val fps: Int? = null,
     val flipHorizontal: Boolean = false,
     val flipVertical: Boolean = false,
-    val page: Int = 0
+    val page: Int = 0,
+    val backdropMode: BackdropMode = BackdropMode.AMBIENT_BLUR,
+    val backdropColor: Int = ColorMathHelper.DEFAULT_BACKDROP_COLOR,
+    val customAccentColor: Int? = null
 ) {
     fun getEffectiveDisplayName(): String {
         return displayName ?: fileName
@@ -65,6 +69,9 @@ data class VideoSettings(
         if (flipHorizontal != defaultSettings.flipHorizontal || flipVertical != defaultSettings.flipVertical) {
             changedLabels.add("Flipped")
         }
+        if (backdropMode != defaultSettings.backdropMode) {
+            changedLabels.add(context.getString(R.string.breadcrumb_backdrop))
+        }
 
         if (changedLabels.isEmpty()) {
             return null
@@ -81,11 +88,47 @@ data class VideoSettings(
     }
 
     /**
+     * Resets all user-editable visual and presentation settings to their canonical defaults
+     * while strictly preserving immutable media metadata, extracted Material You colors,
+     * display name, expected integrity file size, and playlist page assignment.
+     *
+     * Using [copy] guarantees that newly added metadata fields are never silently dropped.
+     */
+    fun resetUserCustomizations(): VideoSettings {
+        val defaults = VideoSettings(fileName)
+        return copy(
+            scalingMode = defaults.scalingMode,
+            positionX = defaults.positionX,
+            positionY = defaults.positionY,
+            zoom = defaults.zoom,
+            rotation = defaults.rotation,
+            brightness = defaults.brightness,
+            contrast = defaults.contrast,
+            saturation = defaults.saturation,
+            flipHorizontal = defaults.flipHorizontal,
+            flipVertical = defaults.flipVertical,
+            backdropMode = defaults.backdropMode,
+            backdropColor = defaults.backdropColor,
+            customAccentColor = defaults.customAccentColor
+        )
+    }
+
+    /**
+     * Returns true if at least one user-editable customization differs from canonical defaults.
+     * Ignores system-owned metadata, extracted colors, and playlist identity fields.
+     */
+    fun hasUserCustomizations(): Boolean = this != resetUserCustomizations()
+
+    /**
      * Checks if this video shares the exact same OpenGL visual transforms as another video.
      * This is used to determine if ExoPlayer can gapless-transition between them without
      * a visual snap from the renderer matrix updating.
+     *
+     * @param isBackdropVisible Explicit occlusion signal from [org.maocide.undeadwallpaper.render.RenderGeometryCalculator.isViewportFullyOccluded].
+     *                          When `false` (both clips fully occlude the viewport), differing backdrop modes
+     *                          or solid colors are invisible and do not break gapless chunking.
      */
-    fun hasSameVisualTransformsAs(other: VideoSettings): Boolean {
+    fun hasSameVisualTransformsAs(other: VideoSettings, isBackdropVisible: Boolean): Boolean {
         val thisW = this.width ?: 0
         val thisH = this.height ?: 0
         val otherW = other.width ?: 0
@@ -102,6 +145,11 @@ data class VideoSettings(
             }
         }
 
+        val sameBackdrop = !isBackdropVisible || (
+            this.backdropMode == other.backdropMode &&
+                (this.backdropMode != BackdropMode.SOLID_COLOR || this.backdropColor == other.backdropColor)
+        )
+
         return this.scalingMode == other.scalingMode &&
                 this.positionX == other.positionX &&
                 this.positionY == other.positionY &&
@@ -111,6 +159,7 @@ data class VideoSettings(
                 this.contrast == other.contrast &&
                 this.saturation == other.saturation &&
                 this.flipHorizontal == other.flipHorizontal &&
-                this.flipVertical == other.flipVertical
+                this.flipVertical == other.flipVertical &&
+                sameBackdrop
     }
 }

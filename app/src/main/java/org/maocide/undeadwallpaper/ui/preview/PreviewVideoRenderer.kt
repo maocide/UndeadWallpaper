@@ -1,6 +1,7 @@
 package org.maocide.undeadwallpaper.ui.preview
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.GLES20
 import android.opengl.Matrix
@@ -13,11 +14,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
+import org.maocide.undeadwallpaper.model.BackdropMode
 import org.maocide.undeadwallpaper.model.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.VideoSettings
+import org.maocide.undeadwallpaper.render.AmbientBackdropLayer
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 import org.maocide.undeadwallpaper.render.RenderShaders
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -63,14 +67,9 @@ class PreviewVideoRenderer(private val context: Context) {
     private var videoSurfaceDeferred = CompletableDeferred<Surface?>()
     private var textureId: Int = 0
 
-    // Hardware calibration & luma security tripwires (Fail Closed)
-    private val hardwareCalibrationOffset: Float by lazy {
-        calculateCalibrationOffset(context)
-    }
+    private val hardwareCalibrationOffset: Float = calculateCalibrationOffset(context)
 
-    private val effectiveLumaScale: Float by lazy {
-        computeLumaScale(context)
-    }
+    private val effectiveLumaScale: Float = computeLumaScale(context)
 
     @Volatile
     private var videoWidth = 0
@@ -97,12 +96,22 @@ class PreviewVideoRenderer(private val context: Context) {
     private val hasPendingFrame = AtomicBoolean(false)
     private var hasDecodedFrame = false
 
+    // Tier 2 Ambient Blurred Video Backdrop layer (GL_TEXTURE2)
+    private val ambientBackdrop = AmbientBackdropLayer()
+    private var isViewportOccluded = false
+
+    fun setAmbientBackdrop(bitmap: Bitmap?) {
+        ambientBackdrop.setBitmap(bitmap)
+    }
+
     private val mvpMatrix = FloatArray(16)
     private val stMatrix = FloatArray(16)
     private val projectionMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
 
-    private val glExecutor = Executors.newSingleThreadExecutor()
+    private val glExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "PreviewGLThread")
+    }
     private val glDispatcher = glExecutor.asCoroutineDispatcher()
     private val renderScope = CoroutineScope(glDispatcher + Job())
 
@@ -166,7 +175,14 @@ class PreviewVideoRenderer(private val context: Context) {
     }
 
     fun onSurfaceAvailable(outputSurfaceTexture: SurfaceTexture, width: Int, height: Int) {
-        if (isReleased || !surfaceAttached.compareAndSet(false, true)) return
+        if (isReleased) return
+        if (!surfaceAttached.compareAndSet(false, true)) {
+            if (width > 0 && height > 0 && (viewportWidth != width || viewportHeight != height)) {
+                outputSurfaceTexture.setDefaultBufferSize(width, height)
+                onSurfaceSizeChanged(width, height)
+            }
+            return
+        }
         if (width > 0 && height > 0) {
             outputSurfaceTexture.setDefaultBufferSize(width, height)
             viewportWidth = width
@@ -179,9 +195,10 @@ class PreviewVideoRenderer(private val context: Context) {
                 initGL(outputSurfaceTexture)
                 renderLoop()
             } catch (e: Exception) {
-                FileLogger.e(tag, "Failed to initialize Preview GL", e)
+                FileLogger.e(tag, "Failed to initialize Preview GL; failing closed with null surface", e)
+                releaseGL()
                 if (!videoSurfaceDeferred.isCompleted) {
-                    videoSurfaceDeferred.completeExceptionally(e)
+                    videoSurfaceDeferred.complete(null)
                 }
             }
         }
@@ -300,8 +317,27 @@ class PreviewVideoRenderer(private val context: Context) {
     }
 
     private fun drawFrame() {
-        GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
+        val calFactor = ColorMathHelper.computeCalibrationAttenuation(hardwareCalibrationOffset)
+        GLES20.glClearColor(
+            readBuffer.clearR * calFactor,
+            readBuffer.clearG * calFactor,
+            readBuffer.clearB * calFactor,
+            1.0f
+        )
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_COLOR_BUFFER_BIT)
+
+        if (!isViewportOccluded && readBuffer.backdropMode == BackdropMode.AMBIENT_BLUR) {
+            ambientBackdrop.draw(
+                viewportWidth = viewportWidth,
+                viewportHeight = viewportHeight,
+                brightness = readBuffer.brightness,
+                contrast = readBuffer.contrast,
+                saturation = readBuffer.saturation,
+                hardwareCalibrationOffset = hardwareCalibrationOffset,
+                baseProgramId = programId
+            )
+        }
+
         GLES20.glUseProgram(programId)
 
         triangleVertices.position(0)
@@ -339,6 +375,16 @@ class PreviewVideoRenderer(private val context: Context) {
             scratchProjectionMatrix = projectionMatrix,
             scratchViewMatrix = viewMatrix
         )
+        isViewportOccluded = RenderGeometryCalculator.isViewportFullyOccluded(
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            logicalScreenWidth = viewportWidth,
+            logicalScreenHeight = viewportHeight,
+            transforms = readBuffer,
+            hardwareCalibrationOffset = hardwareCalibrationOffset
+        )
     }
 
     private fun initGL(outputSurfaceTexture: SurfaceTexture) {
@@ -350,50 +396,65 @@ class PreviewVideoRenderer(private val context: Context) {
             throw IllegalStateException("eglInitialize failed")
         }
 
-        val configSpecRGBA8888 = intArrayOf(
-            EGL10.EGL_RED_SIZE, 8,
-            EGL10.EGL_GREEN_SIZE, 8,
-            EGL10.EGL_BLUE_SIZE, 8,
-            EGL10.EGL_ALPHA_SIZE, 8,
-            EGL10.EGL_DEPTH_SIZE, 0,
-            EGL10.EGL_STENCIL_SIZE, 0,
-            EGL10.EGL_RENDERABLE_TYPE, 4,
-            EGL10.EGL_NONE
-        )
-
-        val configSpecRGB565 = intArrayOf(
-            EGL10.EGL_RED_SIZE, 5,
-            EGL10.EGL_GREEN_SIZE, 6,
-            EGL10.EGL_BLUE_SIZE, 5,
-            EGL10.EGL_ALPHA_SIZE, 0,
-            EGL10.EGL_DEPTH_SIZE, 0,
-            EGL10.EGL_STENCIL_SIZE, 0,
-            EGL10.EGL_RENDERABLE_TYPE, 4,
-            EGL10.EGL_NONE
+        val configLadder = listOf(
+            // Tier 1: Preferred RGBA8888 without depth/stencil
+            intArrayOf(
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 0,
+                EGL10.EGL_STENCIL_SIZE, 0,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE
+            ),
+            // Tier 2: RGB565 without alpha/depth/stencil
+            intArrayOf(
+                EGL10.EGL_RED_SIZE, 5,
+                EGL10.EGL_GREEN_SIZE, 6,
+                EGL10.EGL_BLUE_SIZE, 5,
+                EGL10.EGL_ALPHA_SIZE, 0,
+                EGL10.EGL_DEPTH_SIZE, 0,
+                EGL10.EGL_STENCIL_SIZE, 0,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE
+            ),
+            // Tier 3: Relaxed No-Alpha (permits mandatory depth/stencil on ANGLE/SwiftShader/virgl)
+            intArrayOf(
+                EGL10.EGL_ALPHA_SIZE, 0,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE
+            ),
+            // Tier 4: Last-resort ES2 config with EGL_DONT_CARE caveat
+            intArrayOf(
+                EGL10.EGL_CONFIG_CAVEAT, EGL10.EGL_DONT_CARE,
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE
+            )
         )
 
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfig = IntArray(1)
+        var chosenConfig: EGLConfig? = null
 
-        val config: EGLConfig = if (egl!!.eglChooseConfig(
-                eglDisplay,
-                configSpecRGBA8888,
-                configs,
-                1,
-                numConfig
-            ) && numConfig[0] > 0
-        ) {
-            configs[0]!!
-        } else if (egl!!.eglChooseConfig(
-                eglDisplay,
-                configSpecRGB565,
-                configs,
-                1,
-                numConfig
-            ) && numConfig[0] > 0
-        ) {
-            configs[0]!!
-        } else {
+        for (spec in configLadder) {
+            numConfig[0] = 0
+            configs[0] = null
+            if (egl!!.eglChooseConfig(eglDisplay, spec, configs, 1, numConfig) && numConfig[0] > 0) {
+                chosenConfig = configs[0]
+                if (chosenConfig != null) break
+            }
+        }
+
+        val config: EGLConfig = chosenConfig ?: run {
+            val vendor = egl!!.eglQueryString(eglDisplay, EGL10.EGL_VENDOR)
+            val eglVer = egl!!.eglQueryString(eglDisplay, EGL10.EGL_VERSION)
+            val totalConfigs = IntArray(1)
+            egl!!.eglGetConfigs(eglDisplay, null, 0, totalConfigs)
+            FileLogger.e(
+                tag,
+                "EGL config ladder exhausted (vendor=$vendor, version=$eglVer, totalConfigs=${totalConfigs[0]})"
+            )
             throw IllegalStateException("Unable to find a suitable EGL config for preview")
         }
 
@@ -415,8 +476,8 @@ class PreviewVideoRenderer(private val context: Context) {
         if (viewportWidth > 0 && viewportHeight > 0) {
             GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
             viewportChanged = false
-            isPendingMatrixUpdate = true
         }
+        isPendingMatrixUpdate = true
 
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
@@ -454,9 +515,12 @@ class PreviewVideoRenderer(private val context: Context) {
         if (sTextureHandle != -1) {
             GLES20.glUniform1i(sTextureHandle, 0)
         }
+
+        ambientBackdrop.initGL(programId)
     }
 
     private fun releaseGL() {
+        ambientBackdrop.release(recycleBitmaps = true)
         if (eglDisplay !== EGL10.EGL_NO_DISPLAY) {
             egl?.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
             if (eglSurface !== EGL10.EGL_NO_SURFACE) {

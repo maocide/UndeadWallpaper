@@ -81,7 +81,6 @@ class SettingsFragment : Fragment() {
     private var playlistController: PlaylistController? = null
     private var accordionController: AccordionController? = null
     private var videoPreviewController: VideoPreviewController? = null
-    private var randomStartTimeWarned = false
     private var isUpdatingUi = false
     private var statusBarColorWarned = false
 
@@ -97,6 +96,7 @@ class SettingsFragment : Fragment() {
     companion object {
         private const val DEBOUNCE_PAGINATION_MS = 500L
         private const val DEBOUNCE_MANUAL_TAP_MS = 300L
+        private const val KEY_SCROLL_Y = "settings_scroll_y"
     }
 
 
@@ -169,7 +169,7 @@ class SettingsFragment : Fragment() {
                 ensureDefaultVideoExists()
             },
             getActiveVideoUri = {
-                sharedViewModel.selectedVideoUri?.toString() ?: preferencesManager.getActiveVideoUri()
+                sharedViewModel.selectedVideoUri?.toString() ?: preferencesManager.getAnchorVideoUri()
             }
         ).apply {
             setup()
@@ -194,13 +194,22 @@ class SettingsFragment : Fragment() {
         ).apply {
             setup()
         }
+        syncPlaylistThemeNewBadge(animateDismiss = false)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 WallpaperEventBus.events.collect { event ->
-                    if (event is WallpaperEvent.VideoSettingsChanged) {
-                        playlistController?.notifyDataSetChanged()
-                        videoPreviewController?.refreshTransforms(forceRedraw = true)
+                    when (event) {
+                        is WallpaperEvent.VideoSettingsChanged -> {
+                            playlistController?.notifyDataSetChanged()
+                            videoPreviewController?.refreshTransforms(forceRedraw = true)
+                        }
+
+                        is WallpaperEvent.ThemeColorsChanged -> {
+                            playlistController?.notifyDataSetChanged()
+                        }
+
+                        else -> Unit
                     }
                 }
             }
@@ -241,19 +250,20 @@ class SettingsFragment : Fragment() {
 
         // Update the active video highlight in the adapter
         playlistController?.setActiveVideoUri(uri.toString())
-        // Only spawn a new player if the user actively clicked
-        // If the app is booting up, onResume will handle it
-        if (isResumed) {
-            videoPreviewController?.loadVideo(uri)
-        }
-
-        // Save the preference and notify the service to reload the video from that value
+        // Save the preference and notify the service FIRST so a hidden wallpaper engine can
+        // release its stale hardware decoder before the UI preview prepares the new clip.
         if (forceChange) {
             withContext(Dispatchers.IO) {
                 preferencesManager.saveActiveVideoUri(uri.toString())
                 preferencesManager.saveAnchorVideoUri(uri.toString())
             }
-            WallpaperEventBus.emit(WallpaperEvent.VideoUriChanged)
+            WallpaperEventBus.emit(WallpaperEvent.VideoUriChanged) // Will release
+        }
+
+        // Only spawn a new player if the fragment is still resumed
+        // If the app is booting up, onResume will handle it
+        if (isResumed) {
+            videoPreviewController?.loadVideo(uri)
         }
     }
 
@@ -308,7 +318,6 @@ class SettingsFragment : Fragment() {
             when (preferencesManager.getStartTime()) {
                 StartTime.RESUME -> binding.startTimeGroup.check(binding.startTimeResume.id)
                 StartTime.RESTART -> binding.startTimeGroup.check(binding.startTimeRestart.id)
-                StartTime.RANDOM -> binding.startTimeGroup.check(binding.startTimeRandom.id)
             }
 
             // StatusBar Color
@@ -318,8 +327,8 @@ class SettingsFragment : Fragment() {
                 StatusBarColor.LIGHT -> binding.statusBarColorGroup.check(binding.statusBarLight.id)
             }
 
-            // Load Video Preview and set the video as selected
-            val savedUri = preferencesManager.getActiveVideoUri()
+            // Load Video Preview and set the anchored video as selected
+            val savedUri = preferencesManager.getAnchorVideoUri()
             if (savedUri != null) {
                 // onResume() will handle actually creating ExoPlayer safely, updating video source
                 sharedViewModel.selectedVideoUri = savedUri.toUri()
@@ -358,6 +367,15 @@ class SettingsFragment : Fragment() {
             // Regardless of having a selected video or not, we need to load the recent files
             // into the RecyclerView adapter ONCE during UI initialization.
             playlistController?.loadRecentFiles(performMaintenance = false)
+
+            // Restore scroll position AFTER the async playlist populates and lays out,
+            // preventing NestedScrollView from clamping upward on recreation (theme/rotation).
+            val restoredScrollY = savedInstanceState?.getInt(KEY_SCROLL_Y, 0) ?: 0
+            if (restoredScrollY > 0) {
+                binding.settingsScrollView.post {
+                    _binding?.settingsScrollView?.scrollTo(0, restoredScrollY)
+                }
+            }
         } finally {
             isUpdatingUi = false
         }
@@ -446,7 +464,7 @@ class SettingsFragment : Fragment() {
                 preferencesManager.saveAnchorVideoUri(highlightedUri)
             } else {
                 val currentSelectedUri =
-                    sharedViewModel.selectedVideoUri?.toString() ?: preferencesManager.getActiveVideoUri()
+                    sharedViewModel.selectedVideoUri?.toString() ?: preferencesManager.getAnchorVideoUri()
                 if (currentSelectedUri != null) {
                     preferencesManager.saveActiveVideoUri(currentSelectedUri)
                     preferencesManager.saveAnchorVideoUri(currentSelectedUri)
@@ -458,7 +476,6 @@ class SettingsFragment : Fragment() {
 
         // StartTime preference
         binding.startTimeRestart.preventDoubleInput()
-        binding.startTimeRandom.preventDoubleInput()
         binding.startTimeResume.preventDoubleInput()
         binding.startTimeGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             if (isUpdatingUi || checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
@@ -468,15 +485,9 @@ class SettingsFragment : Fragment() {
 
             val newMode = when (checkedId) {
                 binding.startTimeRestart.id -> StartTime.RESTART
-                binding.startTimeRandom.id -> StartTime.RANDOM
                 else -> StartTime.RESUME
             }
             preferencesManager.saveStartTime(newMode)
-
-            if (newMode == StartTime.RANDOM && !randomStartTimeWarned) {
-                Toast.makeText(requireContext(), R.string.warning_random_start_time_delay, Toast.LENGTH_LONG).show()
-                randomStartTimeWarned = true
-            }
 
             // Specific event sent to apply
             WallpaperEventBus.emit(WallpaperEvent.PlaybackModeChanged)
@@ -598,7 +609,15 @@ class SettingsFragment : Fragment() {
         }
 
 
-        // Video Picker & Floating Preview Dismiss
+        // Video Picker, Direct-Tune & Floating Preview Dismiss
+        binding.previewFrameContainer.setSafeOnClickListener {
+            val anchorUri = preferencesManager.getAnchorVideoUri()
+            if (!anchorUri.isNullOrEmpty()) {
+                playlistController?.openSettingsForUri(anchorUri)
+            } else {
+                openFilePicker()
+            }
+        }
         binding.buttonPickVideo.setSafeOnClickListener {
             openFilePicker()
         }
@@ -622,6 +641,7 @@ class SettingsFragment : Fragment() {
                     it is BottomSheetDialogFragment && it.isAdded && !it.isRemoving && it != f
                 }
                 if (!hasActiveSheet) {
+                    syncPlaylistThemeNewBadge(animateDismiss = true)
                     videoPreviewController?.refreshTransforms(forceRedraw = true)
                     previewFsm.processEvent(PreviewFsm.PreviewEvent.SheetVisibilityChanged(isOccluded = false))
                 }
@@ -629,6 +649,36 @@ class SettingsFragment : Fragment() {
         }
         childFragmentLifecycleCallbacks = callbacks
         childFragmentManager.registerFragmentLifecycleCallbacks(callbacks, false)
+    }
+
+    private fun syncPlaylistThemeNewBadge(animateDismiss: Boolean) {
+        val badge = _binding?.badgeNewPlaylistTheme ?: return
+        val seenEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_THEME)
+        val shouldShow = AccordionController.shouldShowNewBadge(
+            seenEpoch = seenEpoch,
+            featureEpoch = PreferencesManager.FEATURE_EPOCH_VIDEO_THEME
+        )
+        if (shouldShow) {
+            if (badge.visibility != View.VISIBLE) {
+                badge.visibility = View.VISIBLE
+                badge.alpha = 1f
+                badge.scaleX = 1f
+                badge.scaleY = 1f
+                badge.rotation = AccordionController.computeRandomStampRotation()
+            }
+        } else if (badge.visibility == View.VISIBLE) {
+            if (animateDismiss) {
+                badge.animate()
+                    .alpha(0f)
+                    .scaleX(0.7f)
+                    .scaleY(0.7f)
+                    .setDuration(AccordionController.ANIMATION_DURATION_MS)
+                    .withEndAction { badge.visibility = View.GONE }
+                    .start()
+            } else {
+                badge.visibility = View.GONE
+            }
+        }
     }
 
     private fun setupBrainsEasterEgg() {
@@ -790,6 +840,7 @@ class SettingsFragment : Fragment() {
                     }
 
                     is VideoFileManager.CopyResult.DimensionsExceeded,
+                    is VideoFileManager.CopyResult.UnsupportedHardwareFormat,
                     is VideoFileManager.CopyResult.CorruptFile,
                     is VideoFileManager.CopyResult.StaticTissueRejected,
                     is VideoFileManager.CopyResult.Error -> {
@@ -866,6 +917,7 @@ class SettingsFragment : Fragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         accordionController?.onSaveInstanceState(outState)
+        outState.putInt(KEY_SCROLL_Y, _binding?.settingsScrollView?.scrollY ?: 0)
     }
 
     override fun onDestroyView() {
@@ -889,23 +941,23 @@ class SettingsFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         checkBatteryOptimization()
-        // Snapshot Sync: Pull the latest active video from the background service when the UI opens.
-        val activeUriString = preferencesManager.getActiveVideoUri()
-        if (!activeUriString.isNullOrEmpty()) {
-            val activeUri = activeUriString.toUri()
+        // Anchor Sync: Keep UI selection, row highlight, and preview pinned to the user's anchor video
+        // so background playlist cycling in LOOP_ALL/SHUFFLE never shifts selection or Material You theming.
+        val anchorUriString = preferencesManager.getAnchorVideoUri()
+        if (!anchorUriString.isNullOrEmpty()) {
+            val anchorUri = anchorUriString.toUri()
 
-            // If the UI is out of sync with the background service (e.g. from a gesture)
-            if (sharedViewModel.selectedVideoUri != activeUri) {
-                sharedViewModel.selectedVideoUri = activeUri
+            if (sharedViewModel.selectedVideoUri != anchorUri) {
+                sharedViewModel.selectedVideoUri = anchorUri
 
                 // Update the adapter highlight
-                playlistController?.setActiveVideoUri(activeUriString)
+                playlistController?.setActiveVideoUri(anchorUriString)
             }
         }
 
         // Resume playback or initialize the player if it doesn't exist
         val targetUri = sharedViewModel.selectedVideoUri
-            ?: preferencesManager.getActiveVideoUri()?.toUri()
+            ?: preferencesManager.getAnchorVideoUri()?.toUri()
         videoPreviewController?.onResume(targetUri)
 
         updateActionBarTitle()

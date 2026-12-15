@@ -4,13 +4,13 @@ import org.maocide.undeadwallpaper.R
 
 import org.maocide.undeadwallpaper.model.RecentFile
 import org.maocide.undeadwallpaper.model.VideoSettings
-import org.maocide.undeadwallpaper.model.ScalingMode
-import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.data.VideoFileManager
+import org.maocide.undeadwallpaper.render.RenderShaders
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
 
-import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.util.TypedValue
 import android.view.LayoutInflater
@@ -30,11 +30,11 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Collections
+import kotlin.math.roundToInt
 
 class RecentFilesAdapter(
     private val recentFiles: MutableList<RecentFile>,
     var currentVideoUriString: String?,
-    private val preferencesManager: PreferencesManager,
     private val videoFileManager: VideoFileManager,
     private val coroutineScope: CoroutineScope,
     private val onItemClick: (RecentFile) -> Unit,
@@ -42,6 +42,7 @@ class RecentFilesAdapter(
 ) : RecyclerView.Adapter<RecentFilesAdapter.ViewHolder>() {
 
     private val decodeSemaphore = Semaphore(4)
+    private var settingsByFileName: Map<String, VideoSettings> = emptyMap()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -61,10 +62,8 @@ class RecentFilesAdapter(
 
     override fun getItemCount(): Int = recentFiles.size
 
-    fun updateData(newFiles: List<RecentFile>) {
-        recentFiles.clear()
-        recentFiles.addAll(newFiles)
-        notifyDataSetChanged()
+    fun updateSettings(settingsMap: Map<String, VideoSettings>) {
+        settingsByFileName = settingsMap
     }
 
     fun setActiveUri(newUriString: String?) {
@@ -113,11 +112,15 @@ class RecentFilesAdapter(
     }
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val itemContainer: View = itemView.findViewById(R.id.item_container)
         private val thumbnail: ImageView = itemView.findViewById(R.id.thumbnail)
+        private val thumbnailAccentDot: View = itemView.findViewById(R.id.thumbnail_accent_dot)
         private val fileName: TextView = itemView.findViewById(R.id.file_name)
         private val settingsButton: ImageView = itemView.findViewById(R.id.button_settings)
         private val breadcrumbContainer: View = itemView.findViewById(R.id.breadcrumb_container)
         private val breadcrumbText: TextView = itemView.findViewById(R.id.breadcrumb_text)
+        private val accentDotDrawable = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+        private val accentDotStrokePx = (1.5f * itemView.resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
 
         private var boundFile: File? = null
         private var thumbnailJob: Job? = null
@@ -142,8 +145,15 @@ class RecentFilesAdapter(
             cancelThumbnailLoad()
             boundFile = recentFile.file
 
-            val settings = preferencesManager.getVideoSettings(recentFile.file.name)
+            val settings = settingsByFileName[recentFile.file.name] ?: VideoSettings(recentFile.file.name)
             fileName.text = settings.getEffectiveDisplayName()
+
+            // Apply live color filter from video settings.
+            thumbnail.colorFilter = RenderShaders.createColorFilter(
+                brightness = settings.brightness,
+                contrast = settings.contrast,
+                saturation = settings.saturation
+            )
 
             val cachedBitmap = recentFile.thumbnail ?: videoFileManager.getCachedThumbnail(recentFile.file.name)
             if (cachedBitmap != null && !cachedBitmap.isRecycled) {
@@ -176,10 +186,23 @@ class RecentFilesAdapter(
                 // 51 is roughly 20% alpha (0.2 * 255)
                 val highlightColor = androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, 51)
 
-                itemView.findViewById<View>(R.id.item_container).setBackgroundColor(highlightColor)
+                itemContainer.setBackgroundColor(highlightColor)
             } else {
                 // Reset background
-                itemView.findViewById<View>(R.id.item_container).setBackgroundColor(Color.TRANSPARENT)
+                itemContainer.setBackgroundColor(Color.TRANSPARENT)
+            }
+
+            val customAccent = settings.customAccentColor
+            if (customAccent != null) { // Show accent color on thumb
+                accentDotDrawable.setColor(customAccent)
+                accentDotDrawable.setStroke(
+                    accentDotStrokePx,
+                    ColorMathHelper.getContrastingStrokeColor(customAccent)
+                )
+                thumbnailAccentDot.background = accentDotDrawable
+                thumbnailAccentDot.visibility = View.VISIBLE
+            } else {
+                thumbnailAccentDot.visibility = View.GONE
             }
 
             // Update Breadcrumb
@@ -196,6 +219,7 @@ class RecentFilesAdapter(
         fun cancelThumbnailLoad() {
             thumbnailJob?.cancel()
             thumbnailJob = null
+            thumbnail.colorFilter = null
         }
     }
 }

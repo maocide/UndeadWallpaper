@@ -2,12 +2,22 @@ package org.maocide.undeadwallpaper.data
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import java.util.Base64
+import org.maocide.undeadwallpaper.utils.FileLogger
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.ProviderException
+import java.util.Base64
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import kotlin.system.exitProcess
 
 interface ChecksumKeyProvider {
     fun hasKey(alias: String): Boolean
@@ -16,7 +26,7 @@ interface ChecksumKeyProvider {
 }
 
 class AndroidKeystoreProvider : ChecksumKeyProvider {
-    private val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    private val keyStore by lazy { KeyStore.getInstance("AndroidKeyStore").apply { load(null) } }
 
     override fun hasKey(alias: String): Boolean {
         return keyStore.containsAlias(alias)
@@ -41,42 +51,106 @@ class AndroidKeystoreProvider : ChecksumKeyProvider {
 }
 
 class ConfigChecksumHelper(
-    private val provider: ChecksumKeyProvider = AndroidKeystoreProvider()
+    private val provider: ChecksumKeyProvider = AndroidKeystoreProvider(),
+    private val onMissingKey: () -> Nothing = { exitProcess(0) },
+    private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+    private val executor: ExecutorService = sharedExecutor
 ) {
     companion object {
+        private const val TAG = "ConfigChecksumHelper"
         const val ALIAS = "undead_config_crc_v1"
         const val KEY_CONFIG_CRC = "config_crc"
-    }
+        const val DEFAULT_TIMEOUT_MS = 2_500L
 
-    fun hasHardwareKey(): Boolean {
-        return provider.hasKey(ALIAS)
-    }
-
-    fun generateHardwareKey() {
-        if (!hasHardwareKey()) {
-            provider.generateKey(ALIAS)
+        private val sharedExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "config-crc").apply { isDaemon = true }
         }
     }
 
-    fun computeChecksum(playlistJson: String?, activeUri: String?): String {
+    private fun <T> runBounded(block: () -> T): T {
+        val future = executor.submit(Callable { block() })
+        return try {
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(true)
+            FileLogger.e(TAG, "Keystore operation timed out.")
+            onMissingKey()
+        } catch (_: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            FileLogger.e(TAG, "Keystore operation interrupted.")
+            onMissingKey()
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+    }
+
+    fun hasHardwareKey(): Boolean {
+        return runBounded {
+            try {
+                provider.hasKey(ALIAS)
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Keystore check failed.", e)
+                onMissingKey()
+            }
+        }
+    }
+
+    fun generateHardwareKey() {
+        runBounded {
+            if (!provider.hasKey(ALIAS)) {
+                try {
+                    provider.generateKey(ALIAS)
+                } catch (e: Exception) {
+                    FileLogger.e(TAG, "Keystore initialization failed.", e)
+                    onMissingKey()
+                }
+            }
+        }
+    }
+
+    private fun computeEncodedChecksumOrNull(playlistJson: String?, activeUri: String?): String? {
         val payload = "v1|uri=${activeUri.orEmpty()}|playlist=${playlistJson.orEmpty()}"
-        val key = provider.getKey(ALIAS) ?: throw IllegalStateException("Key not found")
+        // Single read retry for transient Keystore binder delays under boot load.
+        val key = provider.getKey(ALIAS) ?: provider.getKey(ALIAS) ?: return null
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(key)
         val hash = mac.doFinal(payload.toByteArray(Charsets.UTF_8))
         return Base64.getEncoder().encodeToString(hash)
     }
 
+    fun computeChecksum(playlistJson: String?, activeUri: String?): String {
+        return runBounded {
+            try {
+                computeEncodedChecksumOrNull(playlistJson, activeUri) ?: run {
+                    FileLogger.e(TAG, "Keystore key unavailable.")
+                    onMissingKey()
+                }
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Keystore checksum failed.", e)
+                onMissingKey()
+            }
+        }
+    }
+
     fun verifyChecksum(playlistJson: String?, activeUri: String?, storedChecksum: String?): Boolean {
         if (storedChecksum == null) return false
-        return try {
-            val computed = computeChecksum(playlistJson, activeUri)
-            MessageDigest.isEqual(
-                computed.toByteArray(Charsets.UTF_8),
-                storedChecksum.toByteArray(Charsets.UTF_8)
-            )
-        } catch (_: Exception) {
-            false
+        return runBounded {
+            try {
+                if (!provider.hasKey(ALIAS)) return@runBounded false
+                val computed = computeEncodedChecksumOrNull(playlistJson, activeUri) ?: return@runBounded false
+                MessageDigest.isEqual(
+                    computed.toByteArray(Charsets.UTF_8),
+                    storedChecksum.toByteArray(Charsets.UTF_8)
+                )
+            } catch (_: GeneralSecurityException) {
+                false
+            } catch (_: ProviderException) {
+                false
+            } catch (e: Exception) {
+                FileLogger.e(TAG, "Keystore verification failed.", e)
+                onMissingKey()
+            }
         }
     }
 }

@@ -27,7 +27,7 @@ enum class AccordionType(
 
 /**
  * Controller managing the expandable/collapsible accordion cards in SettingsFragment.
- * Encapsulates SafeInput tapjacking defenses, smooth TransitionManager animations,
+ * Encapsulates debounced input handling, smooth TransitionManager animations,
  * chevron rotations, `[ NEW! ]` feature stamp lifecycle, programmatic open/close controls,
  * and configuration-change state restoration.
  */
@@ -111,7 +111,7 @@ class AccordionController(
     }
 
     /**
-     * Binds safe click listeners to accordion headers with tapjack and obscuration protection,
+     * Binds debounced click listeners to accordion headers
      * and initializes any active `[ NEW! ]` feature stamps with a randomized tilt.
      */
     fun setup() {

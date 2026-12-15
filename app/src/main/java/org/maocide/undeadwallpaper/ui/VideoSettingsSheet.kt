@@ -19,6 +19,7 @@ import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.databinding.SheetVideoSettingsBinding
 import org.maocide.undeadwallpaper.event.WallpaperEvent
 import org.maocide.undeadwallpaper.event.WallpaperEventBus
+import org.maocide.undeadwallpaper.model.BackdropMode
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.VideoSettings
 import kotlin.math.abs
@@ -31,10 +32,10 @@ import androidx.lifecycle.lifecycleScope
 import org.maocide.undeadwallpaper.R
 import org.maocide.undeadwallpaper.data.VideoFileManager
 import org.maocide.undeadwallpaper.ui.preview.PreviewPeekController
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.DisplayGeometryHelper
 import org.maocide.undeadwallpaper.utils.preventDoubleInput
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
-import java.io.File
 
 class VideoSettingsSheet : BottomSheetDialogFragment() {
 
@@ -45,6 +46,7 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
     private lateinit var metadata: String
     private var isUpdatingUi = false
     private var previewPeekController: PreviewPeekController? = null
+    private var themeSettingsController: ThemeSettingsController? = null
     private var primaryColor: Int = 0
     private var secondaryColor: Int = 0
     private val settingsDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -123,6 +125,23 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
         val settings = preferencesManager.getVideoSettings(fileName)
         binding.videoFileName.text = settings.getEffectiveDisplayName()
 
+        val themeController = ThemeSettingsController(
+            binding = binding,
+            preferencesManager = preferencesManager,
+            fileName = fileName,
+            applyModifiedState = { label, icon, isModified -> label.applyModifiedState(icon, isModified) },
+            onPreviewChanged = { applyPreviewTransform() },
+            onPersistSettings = { emitVideoChanged, emitThemeChanged, updater ->
+                updateSettings(
+                    emitVideoSettingsChanged = emitVideoChanged,
+                    emitThemeColorsChanged = emitThemeChanged,
+                    updater = updater
+                )
+            }
+        )
+        themeController.setup(settings)
+        themeSettingsController = themeController
+
         if (metadata.isNotEmpty()) {
             binding.videoMetadata.text = metadata
         }
@@ -131,8 +150,10 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             overlayContainer = binding.peekOverlayContainer,
             peekCard = binding.peekCard,
             peekThumbnail = binding.peekThumbnail,
+            peekAmbientBg = binding.peekAmbientBg,
             previewContainer = binding.previewFrameContainer,
             sourceThumbnail = binding.thumbnailPreview,
+            sourceAmbientBg = binding.thumbnailAmbientBg,
             parallaxBadge = binding.peekParallaxBadge,
             isParallaxEnabled = preferencesManager.isParallaxEnabled()
         )
@@ -141,17 +162,23 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
         setupAdaptivePreviewSize()
 
-        // Load thumbnail using cached disk representation (self-heals if missing)
+        // Load thumbnail and ambient backdrop using cached disk representations (self-heals if missing)
         lifecycleScope.launch(Dispatchers.IO) {
             val videoFileManager = VideoFileManager(requireContext())
-            val videosDir =
-                context?.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.let { File(it, "videos") }
-            if (videosDir != null) {
-                val file = File(videosDir, fileName)
-                if (file.exists()) {
-                    val thumbnail = videoFileManager.getOrGenerateThumbnail(file)
-                    withContext(Dispatchers.Main) {
-                        if (thumbnail != null && _binding != null) {
+            val file = videoFileManager.getVideoFile(fileName)
+            if (file.exists()) {
+                val thumbnail = videoFileManager.getOrGenerateThumbnail(file)
+                val ambientBitmap = videoFileManager.getOrGenerateAmbientBackdrop(file)
+                withContext(Dispatchers.Main) {
+                    if (_binding != null) {
+                        previewPeekController?.setAmbientBitmap(ambientBitmap)
+                        if (ambientBitmap != null) {
+                            binding.thumbnailAmbientBg.animate()
+                                .alpha(1f)
+                                .setDuration(150L)
+                                .start()
+                        }
+                        if (thumbnail != null) {
                             binding.thumbnailPreview.setImageBitmap(thumbnail)
                             binding.thumbnailPreview.animate()
                                 .alpha(1f)
@@ -166,8 +193,8 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             }
         }
 
-        syncUiState()
         setupListeners()
+        syncUiStateWith(settings)
     }
 
     private fun setupAdaptivePreviewSize() {
@@ -194,7 +221,7 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
     // FORENSIC GEOMETRY CONTRACT:
     // 2D Canvas equivalent of GLVideoRenderer.updateMatrix().
     // Translates OpenGL NDC center-origin math into Android View pixel matrix space.
-    // If modifying projection or aspect math in GLVideoRenderer, keep both in sync!
+    // Delegated directly to RenderGeometryCalculator.computeCanvasMatrix().
     // ============================================================================
     private fun applyPreviewTransform() {
         val binding = _binding ?: return
@@ -208,6 +235,9 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             else -> ScalingMode.FILL
         }
 
+        val backdropMode = themeSettingsController?.getSelectedBackdropMode() ?: BackdropMode.AMBIENT_BLUR
+        val backdropColor = themeSettingsController?.getSelectedBackdropColor() ?: ColorMathHelper.DEFAULT_BACKDROP_COLOR
+
         previewPeekController?.updateTransform(
             bmp = bmp,
             flipHorizontal = binding.chipFlipHorizontal.isChecked,
@@ -219,7 +249,9 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             positionY = binding.positionYSlider.value,
             brightness = binding.brightnessSlider.value,
             contrast = binding.contrastSlider.value,
-            saturation = binding.saturationSlider.value
+            saturation = binding.saturationSlider.value,
+            backdropMode = backdropMode,
+            backdropColor = backdropColor
         )
     }
 
@@ -273,17 +305,44 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             binding.saturationSlider.setValueSafe(settings.saturation)
             binding.saturationLabel.markIfModified(binding.saturationIcon, settings.saturation, defaults.saturation)
 
+            themeSettingsController?.syncWith(settings)
+
         } finally {
             isUpdatingUi = false
         }
         applyPreviewTransform()
     }
 
-    private fun updateSettings(updater: (VideoSettings) -> VideoSettings) {
+    private fun updateSettings(
+        emitVideoSettingsChanged: Boolean = true,
+        emitThemeColorsChanged: Boolean = false,
+        updater: (VideoSettings) -> VideoSettings
+    ) {
+        lifecycleScope.launch(settingsDispatcher) {
+            withContext(NonCancellable) {
+                preferencesManager.updateVideoSettings(fileName, updater)
+                if (emitVideoSettingsChanged) {
+                    notifySettingsChanged()
+                }
+                if (emitThemeColorsChanged) {
+                    WallpaperEventBus.emit(
+                        WallpaperEvent.ThemeColorsChanged(
+                            isAnchorVideo = preferencesManager.isAnchorVideo(fileName)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateColorGradingSetting(updater: (VideoSettings) -> VideoSettings) {
         lifecycleScope.launch(settingsDispatcher) {
             withContext(NonCancellable) {
                 preferencesManager.updateVideoSettings(fileName, updater)
                 notifySettingsChanged()
+                if (preferencesManager.isAnchorVideo(fileName)) {
+                    WallpaperEventBus.emit(WallpaperEvent.ThemeColorsChanged(isAnchorVideo = true))
+                }
             }
         }
     }
@@ -319,6 +378,7 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             }
             slider.addOnChangeListener { _, value, fromUser ->
                 if (fromUser && !isUpdatingUi) {
+                    label.markIfModified(icon, value, defaultVal)
                     onLiveChange?.invoke(value)
                 }
             }
@@ -335,11 +395,18 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
         binding.chipTabPositioning.preventDoubleInput()
         binding.chipTabColor.preventDoubleInput()
+        binding.chipTabTheme.preventDoubleInput()
         binding.settingsTabGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             if (checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
-            val isColorTab = checkedIds[0] == binding.chipTabColor.id
-            binding.cardPositioning.visibility = if (isColorTab) View.GONE else View.VISIBLE
+            val checkedId = checkedIds[0]
+            val isColorTab = checkedId == binding.chipTabColor.id
+            val isThemeTab = checkedId == binding.chipTabTheme.id
+            if (isThemeTab) {
+                themeSettingsController?.dismissNewBadge(animate = true)
+            }
+            binding.cardPositioning.visibility = if (!isColorTab && !isThemeTab) View.VISIBLE else View.GONE
             binding.cardColor.visibility = if (isColorTab) View.VISIBLE else View.GONE
+            binding.cardTheme.visibility = if (isThemeTab) View.VISIBLE else View.GONE
             binding.settingsScrollView.scrollTo(0, 0)
         }
 
@@ -454,7 +521,7 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             binding.brightnessIcon,
             defaults.brightness,
             onLiveChange = { applyPreviewTransform() }
-        ) { value -> updateSettings { it.copy(brightness = value) } }
+        ) { value -> updateColorGradingSetting { it.copy(brightness = value) } }
 
         setupSafeSlider(
             binding.contrastSlider,
@@ -462,7 +529,7 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             binding.contrastIcon,
             defaults.contrast,
             onLiveChange = { applyPreviewTransform() }
-        ) { value -> updateSettings { it.copy(contrast = value) } }
+        ) { value -> updateColorGradingSetting { it.copy(contrast = value) } }
 
         setupSafeSlider(
             binding.saturationSlider,
@@ -470,19 +537,40 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             binding.saturationIcon,
             defaults.saturation,
             onLiveChange = { applyPreviewTransform() }
-        ) { value -> updateSettings { it.copy(saturation = value) } }
+        ) { value -> updateColorGradingSetting { it.copy(saturation = value) } }
 
         binding.buttonResetAdvanced.setSafeOnClickListener(debounceMs = 250L) {
-            val defaults = VideoSettings(fileName)
-            syncUiStateWith(defaults)
-            updateSettings { currentSettings ->
-                VideoSettings(
-                    fileName = fileName,
-                    page = currentSettings.page,
-                    durationMs = currentSettings.durationMs,
-                    expectedFileSize = currentSettings.expectedFileSize,
-                    displayName = currentSettings.displayName
-                )
+            val previewReset = VideoSettings(
+                fileName = fileName,
+                primaryColor = themeSettingsController?.getExtractedPrimaryColor()
+            )
+            themeSettingsController?.resetSessionColorMemory()
+            syncUiStateWith(previewReset)
+            lifecycleScope.launch(settingsDispatcher) {
+                withContext(NonCancellable) {
+                    val current = preferencesManager.getVideoSettings(fileName)
+                    if (current.hasUserCustomizations()) {
+                        val reset = current.resetUserCustomizations()
+                        val hadCustomAccent = current.customAccentColor != null
+                        val hadGradedAutoAccent = !hadCustomAccent && ColorMathHelper.hasColorGrading(
+                            brightness = current.brightness,
+                            contrast = current.contrast,
+                            saturation = current.saturation
+                        )
+                        val hadVisualChanges = current.copy(customAccentColor = null) != reset
+                        preferencesManager.updateVideoSettings(fileName) { it.resetUserCustomizations() }
+                        if (hadVisualChanges) {
+                            notifySettingsChanged()
+                        }
+                        if (hadCustomAccent || hadGradedAutoAccent) {
+                            WallpaperEventBus.emit(
+                                WallpaperEvent.ThemeColorsChanged(
+                                    isAnchorVideo = preferencesManager.isAnchorVideo(fileName)
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -521,7 +609,8 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
         val targetColor = if (isModified) primaryColor else secondaryColor
         val targetAlpha = if (isModified) 1.0f else 0.5f
 
-        if (icon.isClickable != isModified) {
+        if (icon.tag != isModified) {
+            icon.tag = isModified
             icon.isClickable = isModified
             icon.setColorFilter(targetColor)
             icon.alpha = targetAlpha
@@ -551,6 +640,8 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        themeSettingsController?.cleanup()
+        themeSettingsController = null
         previewPeekController?.cleanup()
         previewPeekController = null
         _binding = null

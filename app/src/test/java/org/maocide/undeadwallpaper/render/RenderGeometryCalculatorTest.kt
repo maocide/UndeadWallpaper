@@ -147,5 +147,145 @@ class RenderGeometryCalculatorTest {
         assertEquals(20000f, transXTamper, delta)
         assertEquals(0f, transYTamper, delta)
     }
+
+    @Test
+    fun testIsViewportFullyOccluded_fillModeAndZoomAndPan() {
+        val videoW = 1080
+        val videoH = 1920
+        val screenW = 1080
+        val screenH = 2400
+
+        // 1. Default FILL at zoom 1.0, centered -> fully occluded (true)
+        val fillDefault = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f)
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fillDefault, 0f
+            )
+        )
+
+        // 2. FILL zoomed out (zoom = 0.85) -> exposes edges (false)
+        val fillZoomOut = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 0.85f)
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fillZoomOut, 0f
+            )
+        )
+
+        // 3. FILL panned off-edge (translateY = 0.1f exposes bottom/top) -> false
+        val fillPanned = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f, translateY = 0.1f)
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fillPanned, 0f
+            )
+        )
+
+        // 4. FILL panned slightly within hidden width (1.25x scale -> 1350px width vs 1080px screen -> 135px margin each side)
+        // translateX = 0.1f shifts by 0.1 * 540 = 54px <= 135px -> still fully occluded (true)
+        val fillSlightPanX = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f, translateX = 0.1f)
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fillSlightPanX, 0f
+            )
+        )
+    }
+
+    @Test
+    fun testIsViewportFullyOccluded_fitModeAndRotationAndSecurityGate() {
+        val videoW = 1920
+        val videoH = 1080
+        val screenW = 1080
+        val screenH = 2400
+
+        // 1. Landscape video in FIT mode on portrait screen at zoom 1.0 -> letterboxed (false)
+        val fitDefault = RenderTransforms(scalingMode = ScalingMode.FIT, zoom = 1.0f)
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fitDefault, 0f
+            )
+        )
+
+        // 2. FIT mode zoomed in enough to cover full portrait height (2400 / (1080 * (1080/1920)) = 3.95x -> zoom 4.0) -> true
+        val fitZoomedIn = RenderTransforms(scalingMode = ScalingMode.FIT, zoom = 4.0f)
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fitZoomedIn, 0f
+            )
+        )
+
+        // 3. FILL rotated 15 degrees at zoom 1.0 exposes corner triangles -> false
+        val fillRotated15 = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f, rotation = 15f)
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                1080, 1920, screenW, screenH, screenW, screenH, fillRotated15, 0f
+            )
+        )
+
+        // 4. FILL rotated 90 degrees at zoom 1.0 -> orthogonal bounding box fills screen -> true
+        val fillRotated90 = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f, rotation = 90f)
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                videoW, videoH, screenW, screenH, screenW, screenH, fillRotated90, 0f
+            )
+        )
+
+        // 5. Large horizontal calibration offset (+20000f) -> video shifted off-screen -> false
+        val fillOffset = RenderTransforms(scalingMode = ScalingMode.FILL, zoom = 1.0f)
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isViewportFullyOccluded(
+                1080, 1920, screenW, screenH, screenW, screenH, fillOffset, 20000f
+            )
+        )
+    }
+
+    @Test
+    fun `isBackdropPotentiallyVisible reflects occlusion, parallax, and missing dimensions`() {
+        val fillClip = org.maocide.undeadwallpaper.model.VideoSettings(
+            fileName = "fill.mp4",
+            scalingMode = ScalingMode.FILL,
+            width = 1080,
+            height = 1920
+        )
+        val fitClip = fillClip.copy(scalingMode = ScalingMode.FIT, width = 1920, height = 1080)
+
+        // Default FILL without parallax fully occludes -> backdrop NOT visible
+        org.junit.Assert.assertFalse(
+            RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                settings = fillClip,
+                viewportWidth = 1080,
+                viewportHeight = 2400,
+                isParallaxEnabled = false
+            )
+        )
+
+        // Same FILL clip with parallax enabled -> edges can peek out -> backdrop potentially visible
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                settings = fillClip,
+                viewportWidth = 1080,
+                viewportHeight = 2400,
+                isParallaxEnabled = true
+            )
+        )
+
+        // FIT letterbox -> backdrop visible
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                settings = fitClip,
+                viewportWidth = 1080,
+                viewportHeight = 2400,
+                isParallaxEnabled = false
+            )
+        )
+
+        // Unrecorded viewport dimensions -> conservative true
+        org.junit.Assert.assertTrue(
+            RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                settings = fillClip,
+                viewportWidth = 0,
+                viewportHeight = 0,
+                isParallaxEnabled = false
+            )
+        )
+    }
 }
 
