@@ -110,6 +110,29 @@ Certain Android ROMs aggressively terminate background decoders. The built-in Al
 
 <br>
 
+## Official Builds & Signature Verification
+
+Official binaries are distributed **only** through **[Google Play](https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper)** (`org.maocide.undeadwallpaper`) and **[GitHub Releases](https://github.com/maocide/UndeadWallpaper/releases/latest/)** (including the 5-disk floppy spanning set). Forks and APKs from third-party mirrors or re-uploads are unofficial: verify before installing.
+
+| Channel | Signing certificate (`SHA-256`) |
+| :--- | :--- |
+| GitHub Releases (maintainer key, signed offline) | `62593e6325b6601d9a23c1a926fb2b6639d4fa2841c1b4fad849ad27ba96f0b8` |
+| Google Play (Play App Signing) | `f3fa6ccdc1269d329cfc14ddf7699481bffe59ab4a5f1852be78d37cb9a60a21` |
+
+Official builds declare **no `INTERNET` permission**. An APK carrying this name that requests network access is not ours.
+
+```bash
+# Android SDK build-tools (works for both GitHub and Play APKs)
+apksigner verify --print-certs UWU-<version>.apk
+#   Signer #1 certificate SHA-256 digest: 62593e63...
+
+# Any JDK 11+, GitHub APK (prints the same digest as uppercase hex with colons)
+keytool -printcert -jarfile UWU-<version>.apk
+#   SHA256: 62:59:3E:63:25:B6:60:1D:9A:23:C1:A9:26:FB:2B:66:...:F0:B8
+```
+
+<br>
+
 > **⚠️ DISCLOSURE**
 > 
 > LLMs may have been utilized to assist in the production or conceptualization of certain software or visual assets. However, all final architectural and artistic decisions were strictly enforced by demi-human intervention. No LLMs were harmed during production.
