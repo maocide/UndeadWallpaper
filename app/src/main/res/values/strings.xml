@@ -73,7 +73,6 @@
     <string name="error_cannot_play_video">Cannot play this video file.</string>
     <string name="error_file_picker_not_available">File picker not available in the system!</string>
     <string name="error_could_not_read_video_duration">Could not read video duration.</string>
-    <string name="warning_random_start_time_delay">Random might cause delay due to seek</string>
     <string name="error_video_too_large">Video too large! Max supported resolution is 4K (UHD).</string>
     <string name="error_open_settings_failed">Unable to open settings</string>
     <string name="error_no_browser">Unable to open browser</string>
@@ -104,7 +103,6 @@
     <string name="start_time_label">On Visible</string>
     <string name="start_time_resume">Resume</string>
     <string name="start_time_restart">Restart</string>
-    <string name="start_time_random">Random</string>
 
     <string name="breadcrumb_zoom">Zoom</string>
     <string name="breadcrumb_pan">Pan</string>
@@ -113,6 +111,8 @@
     <string name="breadcrumb_contrast">Contrast</string>
     <string name="breadcrumb_saturation">Saturation</string>
     <string name="breadcrumb_colors">Color</string>
+    <string name="breadcrumb_backdrop">Backdrop</string>
+    <string name="breadcrumb_accent">Accent</string>
     <string name="breadcrumb_more">+%1$d more</string>
 
     <string name="remove_file_title">Remove Video</string>
@@ -164,4 +164,14 @@
     <string name="undead_affects_strength_label" translatable="false">Affliction</string>
     <string name="undead_affects_haptics_label" translatable="false">Force Feedback</string>
     <string name="undead_affects_haptics_description">Vibration response upon physical contact.</string>
+
+    <!-- Video Theme Tab (Backdrop & Material You Accent) -->
+    <string name="theme_header">Theme</string>
+    <string name="backdrop_label">Backdrop Canvas</string>
+    <string name="backdrop_mode_ambient">Ambient Blur</string>
+    <string name="backdrop_mode_solid">Solid Color</string>
+    <string name="accent_label">Material You Accent</string>
+    <string name="accent_mode_auto">Auto Palette</string>
+    <string name="accent_mode_custom">Custom Color</string>
+    <string name="hex_color_hint" translatable="false">#RRGGBB</string>
 </resources>

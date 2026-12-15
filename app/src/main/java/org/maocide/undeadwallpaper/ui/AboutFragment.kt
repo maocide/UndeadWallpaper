@@ -1,5 +1,6 @@
 package org.maocide.undeadwallpaper.ui
 
+import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.databinding.FragmentAboutBinding
 
 import org.maocide.undeadwallpaper.data.PreferencesManager
@@ -46,9 +47,12 @@ class AboutFragment : Fragment() {
         binding.textviewGithub.movementMethod = LinkMovementMethod.getInstance()
         binding.textviewLicense.movementMethod = LinkMovementMethod.getInstance()
 
-        setupDebugOptions()
+        if (BuildConfig.DEBUG) {
+            setupDebugOptions()
+        }
 
-        binding.cardDebugOptions.visibility = if (preferencesManager.isUndead()) View.VISIBLE else View.GONE
+        binding.cardDebugOptions.visibility =
+            if (BuildConfig.DEBUG && preferencesManager.isUndead()) View.VISIBLE else View.GONE
     }
 
     private fun setupDebugOptions() {
@@ -113,9 +117,10 @@ class AboutFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        binding.cardDebugOptions.visibility = if (preferencesManager.isUndead()) View.VISIBLE else View.GONE
-        
-        if (preferencesManager.isUndead()) {
+        val showDebugCard = BuildConfig.DEBUG && preferencesManager.isUndead()
+        binding.cardDebugOptions.visibility = if (showDebugCard) View.VISIBLE else View.GONE
+
+        if (showDebugCard) {
             updateLogButtonsState()
             binding.switchEnableLogging.isChecked = preferencesManager.isLoggingEnabled()
         }

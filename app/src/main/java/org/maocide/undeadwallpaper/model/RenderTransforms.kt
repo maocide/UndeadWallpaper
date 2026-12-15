@@ -1,6 +1,7 @@
 package org.maocide.undeadwallpaper.model
 
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 
 /**
  * Consolidated, mutable state snapshot for all visual transforms consumed by GLVideoRenderer.
@@ -17,7 +18,11 @@ class RenderTransforms(
     var saturation: Float = 1.0f,
     var flipHorizontal: Boolean = false,
     var flipVertical: Boolean = false,
-    var parallaxX: Float = 0.0f
+    var parallaxX: Float = 0.0f,
+    var backdropMode: BackdropMode = BackdropMode.AMBIENT_BLUR,
+    var clearR: Float = 0.0f,
+    var clearG: Float = 0.0f,
+    var clearB: Float = 0.0f
 ) {
     /**
      * Synthesizes base video settings, physical kinetic deltas, and display luma scaling
@@ -33,6 +38,20 @@ class RenderTransforms(
         val calculatedBrightness = (settings.brightness * effectiveLumaScale) + lumaOffset
         val finalZoom = (settings.zoom * (1.0f + deltas.deltaZoom)).coerceIn(0.1f, 10.0f)
 
+        val lumaClamped = effectiveLumaScale.coerceIn(0.0f, 1.0f)
+        val synthesizedClearR: Float
+        val synthesizedClearG: Float
+        val synthesizedClearB: Float
+        if (settings.backdropMode == BackdropMode.SOLID_COLOR) {
+            synthesizedClearR = ColorMathHelper.extractRedFloat(settings.backdropColor) * lumaClamped
+            synthesizedClearG = ColorMathHelper.extractGreenFloat(settings.backdropColor) * lumaClamped
+            synthesizedClearB = ColorMathHelper.extractBlueFloat(settings.backdropColor) * lumaClamped
+        } else {
+            synthesizedClearR = 0.0f
+            synthesizedClearG = 0.0f
+            synthesizedClearB = 0.0f
+        }
+
         return set(
             scalingMode = settings.scalingMode,
             translateX = settings.positionX + deltas.deltaX,
@@ -44,7 +63,11 @@ class RenderTransforms(
             saturation = settings.saturation,
             flipHorizontal = settings.flipHorizontal,
             flipVertical = settings.flipVertical,
-            parallaxX = parallaxX
+            parallaxX = parallaxX,
+            backdropMode = settings.backdropMode,
+            clearR = synthesizedClearR,
+            clearG = synthesizedClearG,
+            clearB = synthesizedClearB
         )
     }
 
@@ -62,7 +85,11 @@ class RenderTransforms(
         saturation: Float,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
-        parallaxX: Float = this.parallaxX
+        parallaxX: Float = this.parallaxX,
+        backdropMode: BackdropMode,
+        clearR: Float,
+        clearG: Float,
+        clearB: Float
     ): RenderTransforms {
         this.scalingMode = scalingMode
         this.translateX = translateX
@@ -75,6 +102,10 @@ class RenderTransforms(
         this.flipHorizontal = flipHorizontal
         this.flipVertical = flipVertical
         this.parallaxX = parallaxX
+        this.backdropMode = backdropMode
+        this.clearR = clearR
+        this.clearG = clearG
+        this.clearB = clearB
         return this
     }
 
@@ -90,6 +121,10 @@ class RenderTransforms(
         this.flipHorizontal = other.flipHorizontal
         this.flipVertical = other.flipVertical
         this.parallaxX = other.parallaxX
+        this.backdropMode = other.backdropMode
+        this.clearR = other.clearR
+        this.clearG = other.clearG
+        this.clearB = other.clearB
         return this
     }
 
@@ -105,7 +140,11 @@ class RenderTransforms(
             saturation = 1f,
             flipHorizontal = false,
             flipVertical = false,
-            parallaxX = 0f
+            parallaxX = 0f,
+            backdropMode = BackdropMode.AMBIENT_BLUR,
+            clearR = 0f,
+            clearG = 0f,
+            clearB = 0f
         )
     }
 }

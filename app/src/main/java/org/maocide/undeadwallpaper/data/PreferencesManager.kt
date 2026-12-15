@@ -1,13 +1,13 @@
 package org.maocide.undeadwallpaper.data
 
 import org.maocide.undeadwallpaper.model.PlaybackMode
-import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.StartTime
 import org.maocide.undeadwallpaper.model.StatusBarColor
 import org.maocide.undeadwallpaper.model.KineticEffectType
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Environment
 import androidx.core.content.edit
 import org.maocide.undeadwallpaper.model.VideoSettings
 import kotlinx.serialization.encodeToString
@@ -42,18 +42,11 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
         private const val KEY_ANCHOR_VIDEO_URI = "anchor_video_uri"
         private const val KEY_LOGGING_ENABLED = "logging_enabled"
         private const val KEY_PLAYBACK_MODE = "playback_mode"
-        private const val KEY_SCALING_MODE = "scaling_mode"
-        private const val KEY_POSITION_X = "video_position_x"
-        private const val KEY_POSITION_Y = "video_position_y"
-        private const val KEY_ZOOM = "video_zoom"
-        private const val KEY_BRIGHTNESS = "video_brightness"
-        private const val KEY_ROTATION = "video_rotation"
 
         private const val KEY_STATUSBAR_COLOR = "statusbar_color"
 
         private const val KEY_START_TIME = "start_time"
 
-        private const val KEY_RECENT_FILES_LIST = "recent_files_list"
         private const val KEY_PLAYLIST_SETTINGS = "playlist_settings"
         private const val KEY_ACTIVE_PAGE = "active_page"
 
@@ -72,12 +65,39 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
         const val KEY_RAW_SCREEN_LONG_SIDE = "raw_screen_long_side"
         const val KEY_RAW_SCREEN_SHORT_SIDE = "raw_screen_short_side"
 
+        /**
+         * Extracts the filename from a persisted file:// anchor URI only if it matches an
+         * entry in the verified playlist settings. Returns null for missing, malformed,
+         * non-file, or unlisted URIs.
+         */
+        internal fun resolveVerifiedAnchorFileName(
+            anchorUri: String?,
+            verifiedPlaylist: List<VideoSettings>
+        ): String? {
+            if (anchorUri.isNullOrBlank() || anchorUri == "null") return null
+            if (!anchorUri.startsWith("file://")) return null
+            val parsed = try {
+                java.net.URI(anchorUri)
+            } catch (_: Exception) {
+                return null
+            }
+            if (parsed.scheme != "file" || !parsed.authority.isNullOrEmpty()) return null
+            val rawPath = parsed.path ?: return null
+            val fileName = rawPath.substringAfterLast('/')
+            if (fileName.isBlank() || fileName == "." || fileName == ".." || fileName.contains('\\')) {
+                return null
+            }
+            return fileName.takeIf { name -> verifiedPlaylist.any { it.fileName == name } }
+        }
+
+        const val KEY_SEEN_EPOCH_VIDEO_THEME = "seen_epoch_video_theme"
+        const val FEATURE_EPOCH_VIDEO_THEME = 1
+
         // Transient State for ConfigCRC
         private var transientIsUndead = false
     }
 
     init {
-        migrateToPerVideoSettings()
         migrateParallaxSettings()
         migrateIntegritySeal()
     }
@@ -89,13 +109,9 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
 
         when (hasHardwareKey to hasChecksum) {
             false to false -> {
-                // Genuine 1.4.0 Upgrade (First-time initialization)
-                val rawUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-                if (rawUri == "null" || rawUri.isNullOrBlank()) {
-                    sharedPrefs.edit(commit = true) { remove(KEY_VIDEO_URI) }
-                }
-                checksumHelper.generateHardwareKey()
-                updateSeal()
+                // Clean install OR stripped key+seal: never adopt unverified XML keys.
+                // Wipe any unsealed config keys, generate a fresh hardware key, and seal a clean slate.
+                resetCorruptedPrefs()
             }
 
             true to true -> {
@@ -152,91 +168,6 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
             if (current > 1.5f) {
                 sharedPrefs.edit { putFloat(KEY_PARALLAX_STRENGTH, 0.4f) }
             }
-        }
-    }
-
-    private fun migrateToPerVideoSettings() {
-        // If the new playlist settings already exist, migration is complete.
-        if (sharedPrefs.contains(KEY_PLAYLIST_SETTINGS)) {
-            return
-        }
-
-        val legacyListString = sharedPrefs.getString(KEY_RECENT_FILES_LIST, null)
-        val legacyUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-
-        if (legacyListString == null && legacyUri == null) {
-            // Nothing to migrate
-            return
-        }
-
-        // Read global settings
-        val scalingModeOrdinal = sharedPrefs.getInt(KEY_SCALING_MODE, ScalingMode.FILL.ordinal)
-        val scalingMode = ScalingMode.entries.getOrElse(scalingModeOrdinal) { ScalingMode.FILL }
-        val positionX = sharedPrefs.getFloat(KEY_POSITION_X, 0.0f)
-        val positionY = sharedPrefs.getFloat(KEY_POSITION_Y, 0.0f)
-        val zoom = sharedPrefs.getFloat(KEY_ZOOM, 1.0f)
-        val rotation = sharedPrefs.getFloat(KEY_ROTATION, 0.0f)
-        val brightness = sharedPrefs.getFloat(KEY_BRIGHTNESS, 1.0f)
-
-        val newPlaylistSettings = mutableListOf<VideoSettings>()
-        val activeFileName = legacyUri?.let { Uri.parse(it).lastPathSegment }
-        var activeFileAdded = false
-
-        if (legacyListString != null) {
-            try {
-                val fileNames = jsonParser.decodeFromString<List<String>>(legacyListString)
-                for (fileName in fileNames) {
-                    if (fileName == activeFileName) {
-                        newPlaylistSettings.add(
-                            VideoSettings(
-                                fileName = fileName,
-                                scalingMode = scalingMode,
-                                positionX = positionX,
-                                positionY = positionY,
-                                zoom = zoom,
-                                rotation = rotation,
-                                brightness = brightness
-                            )
-                        )
-                        activeFileAdded = true
-                    } else {
-                        newPlaylistSettings.add(VideoSettings(fileName = fileName))
-                    }
-                }
-            } catch (_: Exception) {
-                // Ignore parsing errors and fall back to single URI if applicable
-            }
-        }
-
-        if (!activeFileAdded && activeFileName != null) {
-            newPlaylistSettings.add(
-                VideoSettings(
-                    fileName = activeFileName,
-                    scalingMode = scalingMode,
-                    positionX = positionX,
-                    positionY = positionY,
-                    zoom = zoom,
-                    rotation = rotation,
-                    brightness = brightness
-                )
-            )
-        }
-
-        // Save new format
-        savePlaylistSettings(newPlaylistSettings)
-
-        // Cleanup old keys
-        sharedPrefs.edit {
-            remove(KEY_RECENT_FILES_LIST)
-            // Do NOT remove KEY_VIDEO_URI since it tracks the active video!
-            remove(KEY_SCALING_MODE)
-            remove(KEY_POSITION_X)
-            remove(KEY_POSITION_Y)
-            remove(KEY_ZOOM)
-            remove(KEY_ROTATION)
-            remove(KEY_BRIGHTNESS)
-            remove("video_speed")
-            remove("video_audio_enabled")
         }
     }
 
@@ -330,6 +261,20 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
     }
 
     /**
+     * Explicitly clears the active and anchor video URIs from SharedPreferences
+     * and updates the configuration checksum synchronously.
+     */
+    fun clearActiveVideoUri() {
+        val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+        val checksum = checksumHelper.computeChecksum(playlistJson, null)
+        sharedPrefs.edit(commit = true) {
+            remove(KEY_VIDEO_URI)
+            remove(KEY_ANCHOR_VIDEO_URI)
+            putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+        }
+    }
+
+    /**
      * Retrieves the active video URI from SharedPreferences.
      *
      * @return The saved video URI, or null if not found.
@@ -363,16 +308,53 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
     }
 
     /**
-     * Retrieves the anchor video URI from SharedPreferences.
-     * If uninitialized or blank, seamlessly falls back to [getActiveVideoUri].
+     * Retrieves the anchor video URI from SharedPreferences, constrained to filenames
+     * present in the verified playlist settings and rebuilt under the app's videos
+     * directory. Falls back to [getActiveVideoUri] if uninitialized, invalid, or unlisted.
      */
     fun getAnchorVideoUri(): String? {
         val anchorUri = sharedPrefs.getString(KEY_ANCHOR_VIDEO_URI, null)
-        return if (!anchorUri.isNullOrBlank() && anchorUri != "null") {
-            anchorUri
-        } else {
-            getActiveVideoUri()
+        val verifiedFileName = resolveVerifiedAnchorFileName(anchorUri, getPlaylistSettings())
+        if (verifiedFileName != null) {
+            val videosDir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "videos")
+            return Uri.fromFile(File(videosDir, verifiedFileName)).toString()
         }
+        return getActiveVideoUri()
+    }
+
+    /**
+     * Returns true if [fileName] is the currently pinned UI/theme anchor video
+     * (falling back to the active video if no explicit anchor has been stored yet).
+     */
+    fun isAnchorVideo(fileName: String): Boolean {
+        val anchorUri = getAnchorVideoUri() ?: return false
+        return Uri.parse(anchorUri).lastPathSegment == fileName
+    }
+
+    /**
+     * Resolves the authoritative [VideoSettings] source for Material You dynamic theming
+     * in a single pass.
+     *
+     * Prefers the user-pinned anchor video if it carries either a custom accent override
+     * or extracted video colors; otherwise falls back to the active playing video.
+     */
+    fun resolveColorSourceSettings(): VideoSettings? {
+        val playlist = getPlaylistSettings()
+        if (playlist.isEmpty()) return null
+
+        val rawAnchor = sharedPrefs.getString(KEY_ANCHOR_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        val rawActive = sharedPrefs.getString(KEY_VIDEO_URI, null)
+            ?.takeIf { it.isNotBlank() && it != "null" }
+
+        val anchorFileName = (rawAnchor ?: rawActive)?.let { Uri.parse(it).lastPathSegment }
+        val activeFileName = rawActive?.let { Uri.parse(it).lastPathSegment }
+
+        val anchorSettings = anchorFileName?.let { name -> playlist.find { it.fileName == name } }
+        if (anchorSettings != null && (anchorSettings.customAccentColor != null || anchorSettings.primaryColor != null)) {
+            return anchorSettings
+        }
+        return activeFileName?.let { name -> playlist.find { it.fileName == name } }
     }
 
 
@@ -397,7 +379,8 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
 
     /**
      * Saves the start time preference.
-     * Default is 0 Resume, Start is 1, Random is 2
+     * Default is 0 (Resume), Start is 1 (Restart).
+     * Legacy ordinal 2 (Random) falls back automatically to [StartTime.RESUME] in [getStartTime].
      */
     fun saveStartTime(startTime: StartTime) {
         sharedPrefs.edit { putInt(KEY_START_TIME, startTime.ordinal) }

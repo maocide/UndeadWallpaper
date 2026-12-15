@@ -1,5 +1,5 @@
 [versions]
-agp = "9.2.1"
+agp = "9.4.1"
 kotlin = "2.2.10"
 coreKtx = "1.16.0"
 kotlinxSerialization = "1.6.3"

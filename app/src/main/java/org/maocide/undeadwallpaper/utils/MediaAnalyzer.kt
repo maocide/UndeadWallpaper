@@ -3,17 +3,18 @@ package org.maocide.undeadwallpaper.utils
 import android.app.WallpaperColors
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.asCoroutineDispatcher
 import java.util.concurrent.Executors
 import org.maocide.undeadwallpaper.BuildConfig
+import kotlin.math.roundToInt
 
 data class VideoMetadata(
     val durationMs: Long,
@@ -35,11 +36,35 @@ object MediaAnalyzer {
     sealed class VideoValidationResult {
         object Valid : VideoValidationResult()
         object DimensionsExceeded : VideoValidationResult()
+        object UnsupportedHardwareFormat : VideoValidationResult()
         object NotAVideo : VideoValidationResult()
     }
 
+    internal data class ProfileLevelEntry(
+        val profile: Int,
+        val level: Int
+    )
+
+    internal data class DecoderCapabilitySnapshot(
+        val name: String,
+        val isHardwareAccelerated: Boolean,
+        val supportsSize: Boolean,
+        val supportsSizeAndRate: Boolean,
+        val supportsProfileLevel: Boolean
+    )
+
+    // Upper budget for software-only fallback decoders (1080p @ 30fps).
+    // Allows small odd-dimension alignment fallbacks and modest SW-only codecs (e.g. small AV1/VP8)
+    // while blocking heavy HD+/upscaled clips that would stall or drop frames on CPU decode.
+    private const val SOFTWARE_DECODER_MAX_PIXELS = 1920L * 1080L
+    private const val SOFTWARE_DECODER_MAX_PIXELS_PER_SEC = 1920L * 1080L * 30L
+    private const val MAX_PLAUSIBLE_FPS = 240.0
+    private const val HEVC_HIGH_TIER_MASK = 0x2AAAAAAA
+
     // Dedicated isolated thread to prevent deadlocked decoders from exhausting the IO pool
-    private var executorService = Executors.newSingleThreadExecutor()
+    private var executorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MediaAnalyzerThread")
+    }
     private var isolatedDispatcher = executorService.asCoroutineDispatcher()
 
     @Synchronized
@@ -53,7 +78,9 @@ object MediaAnalyzer {
             // Ignore shutdown errors
         }
         FileLogger.w(TAG, "Spinning up new isolated thread executor.")
-        executorService = Executors.newSingleThreadExecutor()
+        executorService = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "MediaAnalyzerThread")
+        }
         isolatedDispatcher = executorService.asCoroutineDispatcher()
     }
 
@@ -117,11 +144,175 @@ object MediaAnalyzer {
     }
 
     /**
-     * Validates that the media URI corresponds to a playable video stream and conforms to pixel limits.
-     * Rejects static images, non-video audio, and containers missing visual tracks.
+     * Normalizes strict subset profiles to their parent profile so compliant streams are never
+     * falsely rejected when a codec advertises only the parent profile.
+     */
+    private fun normalizeProfile(mime: String, profile: Int): Int {
+        return when {
+            mime.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) -> when (profile) {
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline ->
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+                MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedHigh ->
+                    MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+                else -> profile
+            }
+            mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) -> when (profile) {
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMainStill ->
+                    MediaCodecInfo.CodecProfileLevel.HEVCProfileMain
+                else -> profile
+            }
+            else -> profile
+        }
+    }
+
+    /**
+     * Checks whether a single decoder's advertised [profileLevels] supports the stream's
+     * [streamProfile] and optional [streamLevel].
+     *
+     * Intentionally fail-open when container or codec profile metadata is missing/undeterminable
+     * (null or <= 0 profile, or empty codec profileLevels) to prevent false rejections on quirky muxers.
+     */
+    internal fun isProfileLevelSupported(
+        mime: String,
+        streamProfile: Int?,
+        streamLevel: Int?,
+        profileLevels: List<ProfileLevelEntry>
+    ): Boolean {
+        if (streamProfile == null || streamProfile <= 0 || profileLevels.isEmpty()) return true
+
+        val normalizedStreamProfile = normalizeProfile(mime, streamProfile)
+        val isVp8 = mime.equals(MediaFormat.MIMETYPE_VIDEO_VP8, ignoreCase = true)
+        val isHevc = mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true)
+        val checkLevel = !isVp8 && streamLevel != null && streamLevel > 0
+        val streamIsHevcHighTier = isHevc && checkLevel && (streamLevel!! and HEVC_HIGH_TIER_MASK) != 0
+
+        return profileLevels.any { entry ->
+            if (normalizeProfile(mime, entry.profile) != normalizedStreamProfile) return@any false
+            if (!checkLevel || entry.level <= 0) return@any true
+
+            if (streamIsHevcHighTier) {
+                (entry.level and HEVC_HIGH_TIER_MASK) != 0 && entry.level >= streamLevel!!
+            } else {
+                entry.level >= streamLevel!!
+            }
+        }
+    }
+
+    /**
+     * Evaluates whether a video stream with the given coded dimensions and optional frame rate
+     * can be decoded reliably by the device's available non-secure decoders.
+     *
+     * Rules:
+     * 1. If any hardware-accelerated decoder supports both size/rate and profile/level -> supported.
+     * 2. Otherwise, if a software decoder supports both size/rate and profile/level AND the stream
+     *    stays within the software decode budget (<= 1080p @ 30fps) -> supported (preserves
+     *    fallback for small odd-dimension clips and lightweight SW-only codecs).
+     * 3. Otherwise -> unsupported.
+     */
+    internal fun isStreamSupportedByDecoders(
+        codedWidth: Int,
+        codedHeight: Int,
+        frameRate: Double?,
+        decoders: List<DecoderCapabilitySnapshot>
+    ): Boolean {
+        if (codedWidth <= 0 || codedHeight <= 0 || decoders.isEmpty()) return false
+
+        val hasSupportedHardwareDecoder = decoders.any {
+            it.isHardwareAccelerated && it.supportsSizeAndRate && it.supportsProfileLevel
+        }
+        if (hasSupportedHardwareDecoder) return true
+
+        val hasSupportedSoftwareDecoder = decoders.any {
+            !it.isHardwareAccelerated && it.supportsSizeAndRate && it.supportsProfileLevel
+        }
+        if (!hasSupportedSoftwareDecoder) return false
+
+        val pixelCount = codedWidth.toLong() * codedHeight.toLong()
+        return if (frameRate != null && frameRate > 0.0) {
+            (pixelCount.toDouble() * frameRate) <= SOFTWARE_DECODER_MAX_PIXELS_PER_SEC.toDouble()
+        } else {
+            pixelCount <= SOFTWARE_DECODER_MAX_PIXELS
+        }
+    }
+
+    /**
+     * Safely reads an integer metadata key from [MediaFormat], returning null if absent or non-positive.
+     */
+    private fun readPositiveInt(format: MediaFormat, key: String): Int? {
+        if (!format.containsKey(key)) return null
+        if (format.getValueTypeForKey(key) != MediaFormat.TYPE_INTEGER) return null
+        return format.getInteger(key).takeIf { it > 0 }
+    }
+
+    /**
+     * Safely reads [MediaFormat.KEY_FRAME_RATE] whether stored as an integer or float.
+     */
+    private fun readFrameRate(format: MediaFormat): Double? {
+        if (!format.containsKey(MediaFormat.KEY_FRAME_RATE)) return null
+        val raw = when (format.getValueTypeForKey(MediaFormat.KEY_FRAME_RATE)) {
+            MediaFormat.TYPE_INTEGER -> format.getInteger(MediaFormat.KEY_FRAME_RATE).toDouble()
+            MediaFormat.TYPE_FLOAT -> format.getFloat(MediaFormat.KEY_FRAME_RATE).toDouble()
+            else -> null
+        }
+        return raw?.takeIf { it in 1.0..MAX_PLAUSIBLE_FPS }
+    }
+
+    /**
+     * Queries Android's [MediaCodecList] for all regular, non-secure video decoders matching [mime]
+     * and checks coded size, frame rate, and profile/level against each decoder's capabilities.
+     */
+    private fun queryDeviceDecoders(
+        mime: String,
+        codedWidth: Int,
+        codedHeight: Int,
+        frameRate: Double?,
+        profile: Int?,
+        level: Int?
+    ): List<DecoderCapabilitySnapshot> {
+        val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        val snapshots = mutableListOf<DecoderCapabilitySnapshot>()
+
+        for (codecInfo in codecList.codecInfos) {
+            if (codecInfo.isEncoder) continue
+            if (codecInfo.name.endsWith(".secure", ignoreCase = true)) continue
+            if (!codecInfo.supportedTypes.any { it.equals(mime, ignoreCase = true) }) continue
+
+            val caps = codecInfo.getCapabilitiesForType(mime)
+            if (caps.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)) continue
+            val videoCaps = caps.videoCapabilities ?: continue
+
+            val supportsSize = videoCaps.isSizeSupported(codedWidth, codedHeight)
+            val supportsSizeAndRate = if (frameRate != null && frameRate > 0.0) {
+                videoCaps.areSizeAndRateSupported(codedWidth, codedHeight, frameRate)
+            } else {
+                supportsSize
+            }
+            val profileLevels = caps.profileLevels?.map {
+                ProfileLevelEntry(profile = it.profile, level = it.level)
+            } ?: emptyList()
+            val supportsProfileLevel = isProfileLevelSupported(mime, profile, level, profileLevels)
+
+            snapshots.add(
+                DecoderCapabilitySnapshot(
+                    name = codecInfo.name,
+                    isHardwareAccelerated = codecInfo.isHardwareAccelerated,
+                    supportsSize = supportsSize,
+                    supportsSizeAndRate = supportsSizeAndRate,
+                    supportsProfileLevel = supportsProfileLevel
+                )
+            )
+        }
+        return snapshots
+    }
+
+    /**
+     * Validates that the media URI corresponds to a playable video stream, conforms to pixel limits,
+     * and is supported by this device's video decoders.
+     * Rejects static images, non-video audio, containers missing visual tracks, and streams whose
+     * coded dimensions/frame rate exceed local decoder capabilities.
      *
      * @param maxPixels The maximum allowed pixel count (default 12M pixels, ~4K UHD).
-     * @return VideoValidationResult indicating Valid, DimensionsExceeded, or NotAVideo.
+     * @return [VideoValidationResult] indicating Valid, DimensionsExceeded, UnsupportedHardwareFormat, or NotAVideo.
      */
     suspend fun validateVideoMedia(
         context: Context,
@@ -130,113 +321,142 @@ object MediaAnalyzer {
     ): VideoValidationResult {
         val result = withTimeoutOrNull(5000L) {
             withContext(getSafeDispatcher()) {
-                val retriever = MediaMetadataRetriever()
+                var videoMime: String? = null
+                var codedWidth = 0
+                var codedHeight = 0
+                var frameRate: Double? = null
+                var videoProfile: Int? = null
+                var videoLevel: Int? = null
+                var durationMs = 0L
+                var hasVideoTrack = false
+
+                // Pass 1: Extract raw coded track parameters via MediaExtractor (header-only, no decode)
+                val extractor = MediaExtractor()
                 try {
-                    retriever.setDataSource(context, uri)
-
-                    val hasVideoStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
-                    val widthStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                    val heightStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    val durationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-
-                    val width = widthStr?.toIntOrNull() ?: 0
-                    val height = heightStr?.toIntOrNull() ?: 0
-                    val durationMs = durationStr?.toLongOrNull() ?: 0L
-                    val hasVideo = hasVideoStr == "yes" || (width > 0 && height > 0)
-
-                    if (!hasVideo || width <= 0 || height <= 0) {
-                        // Fallback: Check with MediaExtractor in case MediaMetadataRetriever failed on a quirky video container
-                        var extractorHasVideo = false
-                        var extractorWidth = 0
-                        var extractorHeight = 0
-                        val extractor = MediaExtractor()
-                        try {
-                            extractor.setDataSource(context, uri, null)
-                            for (i in 0 until extractor.trackCount) {
-                                val format = extractor.getTrackFormat(i)
-                                val mime = format.getString(MediaFormat.KEY_MIME)
-                                if (mime?.startsWith("video/") == true) {
-                                    extractorHasVideo = true
-                                    if (format.containsKey(MediaFormat.KEY_WIDTH)) {
-                                        extractorWidth = format.getInteger(MediaFormat.KEY_WIDTH)
-                                    }
-                                    if (format.containsKey(MediaFormat.KEY_HEIGHT)) {
-                                        extractorHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
-                                    }
-                                    break
-                                }
+                    extractor.setDataSource(context, uri, null)
+                    for (i in 0 until extractor.trackCount) {
+                        val format = extractor.getTrackFormat(i)
+                        val mime = format.getString(MediaFormat.KEY_MIME)
+                        if (mime?.startsWith("video/") == true) {
+                            hasVideoTrack = true
+                            videoMime = mime
+                            if (format.containsKey(MediaFormat.KEY_WIDTH)) {
+                                codedWidth = format.getInteger(MediaFormat.KEY_WIDTH)
                             }
-                        } catch (_: Exception) {
-                            // Extractor failed as well
-                        } finally {
-                            try {
-                                extractor.release()
-                            } catch (_: Exception) {}
+                            if (format.containsKey(MediaFormat.KEY_HEIGHT)) {
+                                codedHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
+                            }
+                            frameRate = readFrameRate(format)
+                            videoProfile = readPositiveInt(format, MediaFormat.KEY_PROFILE)
+                            videoLevel = readPositiveInt(format, MediaFormat.KEY_LEVEL)
+                            if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                                durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000L
+                            }
+                            break
                         }
-
-                        val finalW = if (width > 0) width else extractorWidth
-                        val finalH = if (height > 0) height else extractorHeight
-                        if (!extractorHasVideo || finalW <= 0 || finalH <= 0) {
-                            FileLogger.w(TAG, "Media validation failed: No valid video track found.")
-                            return@withContext VideoValidationResult.NotAVideo
-                        }
-                    }
-
-                    val pixelCount = width * height
-                    FileLogger.i(
-                        TAG,
-                        "Video Analysis: ${width}x${height} ($pixelCount pixels, duration: ${durationMs}ms). Max allowed: $maxPixels"
-                    )
-
-                    if (pixelCount >= maxPixels) {
-                        VideoValidationResult.DimensionsExceeded
-                    } else {
-                        VideoValidationResult.Valid
                     }
                 } catch (e: Exception) {
                     if (BuildConfig.DEBUG) {
-                        FileLogger.e(TAG, "MediaMetadataRetriever failed for $uri, attempting MediaExtractor fallback", e)
-                    }
-
-                    // Fallback to MediaExtractor if retriever threw
-                    var extractorHasVideo = false
-                    var extractorPixelCount = 0
-                    val extractor = MediaExtractor()
-                    try {
-                        extractor.setDataSource(context, uri, null)
-                        for (i in 0 until extractor.trackCount) {
-                            val format = extractor.getTrackFormat(i)
-                            val mime = format.getString(MediaFormat.KEY_MIME)
-                            if (mime?.startsWith("video/") == true) {
-                                extractorHasVideo = true
-                                val w = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0
-                                val h = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0
-                                extractorPixelCount = w * h
-                                break
-                            }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        try {
-                            extractor.release()
-                        } catch (_: Exception) {}
-                    }
-
-                    if (extractorHasVideo) {
-                        if (extractorPixelCount >= maxPixels) {
-                            VideoValidationResult.DimensionsExceeded
-                        } else {
-                            VideoValidationResult.Valid
-                        }
-                    } else {
-                        FileLogger.w(TAG, "Media analysis failed to find video track: ${e.message}")
-                        VideoValidationResult.NotAVideo
+                        FileLogger.w(TAG, "MediaExtractor probe failed for $uri, trying MediaMetadataRetriever", e)
                     }
                 } finally {
                     try {
-                        retriever.release()
+                        extractor.release()
                     } catch (_: Exception) {}
                 }
+
+                // Pass 2: Complement missing dimensions, duration, or FPS via MediaMetadataRetriever
+                if (!hasVideoTrack || codedWidth <= 0 || codedHeight <= 0 || frameRate == null) {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(context, uri)
+
+                        val hasVideoStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)
+                        val rWidth = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                            ?.toIntOrNull() ?: 0
+                        val rHeight = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                            ?.toIntOrNull() ?: 0
+                        val rDurationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0L
+
+                        if (hasVideoStr == "yes" || (rWidth > 0 && rHeight > 0)) {
+                            hasVideoTrack = true
+                        }
+                        if (codedWidth <= 0 && rWidth > 0) codedWidth = rWidth
+                        if (codedHeight <= 0 && rHeight > 0) codedHeight = rHeight
+                        if (durationMs <= 0L && rDurationMs > 0L) durationMs = rDurationMs
+
+                        if (frameRate == null) {
+                            val captureFps = retriever
+                                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+                                ?.toDoubleOrNull()
+                                ?.takeIf { it in 1.0..MAX_PLAUSIBLE_FPS }
+                            val derivedFps = if (captureFps == null && durationMs > 0L) {
+                                val frameCount = retriever
+                                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+                                    ?.toLongOrNull() ?: 0L
+                                if (frameCount > 0L) {
+                                    (frameCount.toDouble() / (durationMs.toDouble() / 1000.0))
+                                        .takeIf { it in 1.0..MAX_PLAUSIBLE_FPS }
+                                } else {
+                                    null
+                                }
+                            } else {
+                                null
+                            }
+                            frameRate = captureFps ?: derivedFps
+                        }
+                    } catch (e: Exception) {
+                        if (BuildConfig.DEBUG) {
+                            FileLogger.w(TAG, "MediaMetadataRetriever probe failed for $uri", e)
+                        }
+                    } finally {
+                        try {
+                            retriever.release()
+                        } catch (_: Exception) {}
+                    }
+                }
+
+                if (!hasVideoTrack || codedWidth <= 0 || codedHeight <= 0) {
+                    FileLogger.w(TAG, "Media validation failed: No valid video track found.")
+                    return@withContext VideoValidationResult.NotAVideo
+                }
+
+                val pixelCount = codedWidth.toLong() * codedHeight.toLong()
+                FileLogger.i(
+                    TAG,
+                    "Video Analysis: ${codedWidth}x${codedHeight} @ ${frameRate?.let { "%.1f".format(it) } ?: "?"}fps " +
+                        "(mime=${videoMime ?: "unknown"}, profile=${videoProfile ?: "?"}, level=${videoLevel ?: "?"}, " +
+                        "$pixelCount pixels, duration=${durationMs}ms). Max pixels: $maxPixels"
+                )
+
+                if (pixelCount >= maxPixels.toLong()) {
+                    return@withContext VideoValidationResult.DimensionsExceeded
+                }
+
+                // Pass 3: Per-device MediaCodecList capability check (size/rate + profile/level)
+                val mime = videoMime
+                if (mime != null) {
+                    val decoders = queryDeviceDecoders(
+                        mime = mime,
+                        codedWidth = codedWidth,
+                        codedHeight = codedHeight,
+                        frameRate = frameRate,
+                        profile = videoProfile,
+                        level = videoLevel
+                    )
+                    if (!isStreamSupportedByDecoders(codedWidth, codedHeight, frameRate, decoders)) {
+                        FileLogger.w(
+                            TAG,
+                            "Hardware capability gate rejected stream: mime=$mime ${codedWidth}x${codedHeight} " +
+                                "@ ${frameRate?.let { "%.1f".format(it) } ?: "?"}fps " +
+                                "(profile=${videoProfile ?: "?"}, level=${videoLevel ?: "?"}, evaluated ${decoders.size} decoders)"
+                        )
+                        return@withContext VideoValidationResult.UnsupportedHardwareFormat
+                    }
+                }
+
+                VideoValidationResult.Valid
             }
         }
 
@@ -355,9 +575,7 @@ object MediaAnalyzer {
                         val mime = format.getString(MediaFormat.KEY_MIME)
 
                         if (mime?.startsWith("video/") == true) {
-                            if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
-                                fps = format.getInteger(MediaFormat.KEY_FRAME_RATE)
-                            }
+                            readFrameRate(format)?.let { fps = it.roundToInt() }
                             if (durationMs == 0L && format.containsKey(MediaFormat.KEY_DURATION)) {
                                 durationMs = format.getLong(MediaFormat.KEY_DURATION) / 1000L
                             }

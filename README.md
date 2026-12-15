@@ -32,21 +32,47 @@ It spends its un-life down in Android's lowest, darkest and most forgotten subst
 **The Interface**
 * **Material Zombie Theme:** Material 3 architecture. Custom dark theme, accordion menus, and tonal layouts.
 * **Floating Preview Phone:** The preview card detaches on scroll, showing the live preview of the wallpaper running on a simulated device, keeping the live feed and video picker docked during dashboard navigation. Banished with the skull; resurrected via the tombstone.
-* **Dynamic UI Extraction:** The engine extracts dominant color palettes from active media to theme the Android OS environment.
+* **Dynamic UI Extraction:** The engine extracts dominant color palettes from active media—synced with live color grading—to theme the Android OS environment, or lets you override any video's Material You accent with a built-in 1D hue bar.
 * **Undead Affects (Physics Engine):** High-performance kinetic simulation running directly on the launcher glass. Tapping the surface triggers physical reactions (Shake, Hop, Bounce) calibrated by the Affliction intensity modifier and backed by synchronized Force Feedback haptics—driven by vsync Choreographer interpolation and hardware-projected via OpenGL matrix transforms with zero decoder stalls.
 
 **The Guts**
 * **Custom Graphics Pipeline:** Dedicated OpenGL + ExoPlayer backend. Hardware-accelerated transforms, positioning, and gapless loop transitions. Dedicated GPU fragment shaders compute luminance, contrast, and saturation in real time across both live wallpaper and in-app viewports.
+* **VSYNC-Aligned Frame Pacing:** Animations and parallax run at native display refresh-rate pacing via Choreographer, while video playback communicates surface frame-rate votes directly to Android and forwards ExoPlayer presentation timestamps to the OpenGL layer. Every video frame lands on its exact refresh rhythm with zero skips, while eliminating wasted redraws when no new frame is due—always the frames you need to see or feel, no more, no less.
 * **Agnostic Ingestion:** The engine is content-agnostic, not limited to sketchy anime loops. It renders the media you provide—from recorded drone footage to family pet videos to fully licensed anime loops. All file types are treated equally by the renderer.
 * **Isolated Local Storage:** File I/O executes asynchronously via scoped isolated storage.
 * **Video Parallax:** The engine intercepts launcher events, shifting perspective proportionally to the aspect ratio during scroll.
 
 **Ultimate Control**
 * **Live Matrix Calibration:** The Video Settings Sheet projects transforms onto a device-aspect thumbnail with maximum *performance*. Long-press engages the Lightbox Peek to frame the video against your hardware frame.
-* **Per-Video Overrides:** Access the Video Settings Sheet to manipulate zoom, offset, rotation, mirroring, and color correction for individual files.
+* **Per-Video Overrides:** Access the Video Settings Sheet to manipulate zoom, offset, rotation, mirroring, color correction, ambient/solid backdrop canvas, and custom Material You accent colors for individual files.
 * **Playlists Slots:** Paginated dashboard for playlist management. Loop All or Shuffle execution.
 * **Smart Start States:** Define engine behavior on visibility acquired. Resume playback, or execute a one-shot cinematic intro that freezes on the final frame.
 * **Licensing & Privacy:** Zero ads. Zero microtransactions. Zero network permissions. Public source code.
+
+## 🧪 Scientifically Proven Performance (Controlled Laboratory Tests*)
+#### *"Don't trust me—don't just hand over those 0.00 FOS$ blindly. Trust the lab data."*
+
+Does one job, and does it well: play your video smoothly on your home screen, stay silent, stay offline, and stay out of the way.
+
+In controlled laboratory tests conducted on real retail phones (unplugged, steady 1080p @ 48 fps hardware-decoded playback, zero synthetic tricks), **Undead Wallpaper (UWU)** achieved **smooth criminal** frame pacing:
+
+| Head-to-Head Metric *(Pixel 4a, 60 Hz, 1080p48)* | Undead Wallpaper (`UWU_1.5.1`) | Top Play App† | What It Actually Means |
+| :--- | :---: | :---: | :--- |
+| **Content-Level Pacing** *(19 s screen capture)* | **`0` drops / `0` freezes / `0` judder** | `~13` drops / `3` freezes / `8` judder | Exact `48.0` picture changes/sec (`0.754 / 0.246` vs. `0.75 / 0.25` ideal) vs. `47.3/s`. |
+| **Surface Posts/s** *(VSYNC discipline)* | **`48.0 / s`** *(rate-voted)* | `59.8 / s` *(~20% repeat draws)* | Posts only when a real video frame is due—zero duplicate-frame GPU spam. |
+| **Memory Footprint (PSS)** | **`198 MB`** | `257 MB` | **~60 MB leaner**—even with playlists, color grading, ambient backdrops, and parallax active. |
+| **Scheduler Wakeups (ctx/s)** | **`1,182 / s`** | `1,470 / s` | **~20% calmer scheduler** with fewer unnecessary thread wakeups per second. |
+| **Total CPU Above Static PNG** *(8-core sum)* | **`+1.18 cores`** *(+117.5%)* | `+1.20 cores` *(+119.9%)* | Same whole-system CPU budget (app + SurfaceFlinger + codec above a static image wallpaper) while adding GPU color grading, ambient backdrops, parallax, and touch physics. |
+| **Network / Trackers / Billing** | **`0` permissions / `0` bytes** | `INTERNET`, Firebase, Billing SDKs | Completely offline by design. Your wallpaper does not phone home. |
+
+*†Measured head-to-head on the same locked quarantine Pixel 4a (SD 730G, Android 13, default battery optimization settings), same 1080p48 test clip, same ExoPlayer + OpenGL ES stack, against an un-tuned top-ranking Play Store video wallpaper (left unnamed out of basic professional courtesy—if you want to verify, run your own frame-diff capture on a 48 fps clip).*
+
+**Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`):**
+* **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) at `< 0.5%` total phone power.
+* **Budget Silicon Floor *(Pixel 3a XL, SD 670, Android 12)*:** **`~52%` of 1 core** (`~10.9 ms/frame`), `~157 MB` PSS, and **`0` leaked threads** after 40× picker churn.
+* **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` CPU** (`0` decoder wakeups)—hidden or locked means the engine sleeps. No silent battery vampire.
+
+> *\*Your actual production experience may vary. Code is supplied as-is. If you load 4K 120 fps uncompressed anime rips onto a budget phone, please reconsider both your battery life and your life choices.*
 
 ## Deployment
 
@@ -66,7 +92,7 @@ Certain Android ROMs aggressively terminate background decoders. The built-in Al
 
 | Preview |  Content | Specification & Origin | Status | Price |
 | :---: | :--- | :--- | :--- | :--- |
-| <img src="assets/merch_apk_thumb.png" width="150"> | **[UWU v1.4.7 (｡• ω •｡) UNDEAD WALLPAPER UNRESTRICTED](https://github.com/maocide/UndeadWallpaper/releases/latest/)** | Native engine APK. Fits on 5 High-Density 3.5" floppy disks (spanning archive, 1.44 MB each). **DLC NOT included**. | `[AVAILABLE]` | 0.00 FOS$ |
+| <img src="assets/merch_apk_thumb.png" width="150"> | **[UWU v1.5.1 (｡• ω •｡) UNDEAD WALLPAPER UNRESTRICTED](https://github.com/maocide/UndeadWallpaper/releases/latest/)** | Native engine APK. Fits on 5 High-Density 3.5" floppy disks (spanning archive, 1.44 MB each). **DLC NOT included**. | `[AVAILABLE]` | 0.00 FOS$ |
 | <img src="assets/undead_unrestrict_shirt_thumb.png" width="150"> | **[UNDEAD // UNRESTRICT OFFICIAL T-SHIRT](DIY_MERCH.md)** | High-DPI PNG FOSS Apparel. 0.0 BLOAT. GPLv3 Silk-Screening deployment guide available. | `[DIY ONLY // PHYSICAL SEIZED]` | 0.00 FOS$ |
 | <img src="assets/sybil_dlc_thumb.png" width="150"> | **SYBIL WAIFU // DLC LIVE WALLPAPER** | Artisanal generative loop. Executed via handcrafted ComfyUI node pipeline and encoded natively via PixelChopper.<br>**Format Specs:** 1080p MP4.<br>**Lore:** Interactive oracle imported from **[BACKLOG REAPER](https://github.com/maocide/BacklogReaper)**.<br>**Notice:** Pending centralized platform age-verification clearance. | `[RESTRICTED // PENDING AGE CLASSIFICATION]` | 0.00 FOS$ |
 | <img src="assets/abby_dlc_thumb.gif" width="150"> | **QA TESTER ABBY // DLC LIVE WALLPAPER** | Artisanal generative loop. Executed via handcrafted ComfyUI node pipeline and encoded natively via PixelChopper.<br>**Format Specs:** 1080p MP4. Engine pre-optimized. | `[TBA // INTERNAL TEST TRACK ONLY]` | 0.00 FOS$ |

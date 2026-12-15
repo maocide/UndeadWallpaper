@@ -3,28 +3,28 @@ package org.maocide.undeadwallpaper.service
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.Looper
 import android.view.Surface
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder
 import androidx.media3.exoplayer.upstream.DefaultAllocator
-import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.maocide.undeadwallpaper.model.BufferConfig
@@ -35,6 +35,7 @@ import kotlin.random.Random
 interface WallpaperPlayerListener {
     fun onPlayerError(error: PlaybackException)
     fun onVideoSizeChanged(width: Int, height: Int)
+    fun onVideoFrameRateChanged(mediaId: String, frameRate: Float)
     fun onPlaybackStateChanged(playbackState: Int)
     fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int)
     fun onRenderedFirstFrame()
@@ -50,16 +51,15 @@ class WallpaperPlayer(
     private var player: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
     private val playbackThread = HandlerThread("ExoPlaybackThread").apply { start() }
-    val playbackDispatcher: CoroutineDispatcher = Handler(playbackThread.looper).asCoroutineDispatcher("ExoPlaybackDispatcher")
+    val playbackDispatcher: CoroutineDispatcher =
+        Handler(playbackThread.looper).asCoroutineDispatcher("ExoPlaybackDispatcher")
     private val playbackScope = CoroutineScope(SupervisorJob() + playbackDispatcher)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var retryJob: Job? = null
 
     private var recoveryAttempts = 0
 
     // Expose just enough surface area for UndeadWallpaperService to use
-
-    suspend fun getDurationSuspend(): Long = kotlinx.coroutines.withContext(playbackDispatcher) {
-        player?.duration ?: C.TIME_UNSET
-    }
 
     suspend fun getCurrentPositionSuspend(): Long = kotlinx.coroutines.withContext(playbackDispatcher) {
         player?.currentPosition ?: 0L
@@ -71,13 +71,6 @@ class WallpaperPlayer(
 
     fun setPlayWhenReadyAsync(playWhenReady: Boolean) = playbackScope.launch {
         player?.playWhenReady = playWhenReady
-    }
-
-
-
-    @OptIn(UnstableApi::class)
-    fun setVideoScalingModeAsync(mode: Int) = playbackScope.launch {
-        player?.videoScalingMode = mode
     }
 
     val isPlaybackThreadAlive: Boolean
@@ -145,6 +138,9 @@ class WallpaperPlayer(
         playbackMode: PlaybackMode,
         bufferConfig: BufferConfig = BufferConfig.DEFAULT
     ) {
+        retryJob?.cancel()
+        retryJob = null
+
         if (player != null) {
             release()
         }
@@ -188,14 +184,17 @@ class WallpaperPlayer(
                         repeatMode = Player.REPEAT_MODE_ONE
                         shuffleModeEnabled = false
                     }
+
                     PlaybackMode.ONE_SHOT -> {
                         repeatMode = Player.REPEAT_MODE_OFF
                         shuffleModeEnabled = false
                     }
+
                     PlaybackMode.LOOP_ALL -> {
                         repeatMode = Player.REPEAT_MODE_OFF // We handle looping manually via chunking
                         shuffleModeEnabled = false
                     }
+
                     PlaybackMode.SHUFFLE -> {
                         repeatMode = Player.REPEAT_MODE_OFF // We handle shuffling manually via chunking
                         shuffleModeEnabled = false
@@ -220,11 +219,14 @@ class WallpaperPlayer(
 
                             if (recoveryAttempts < 3) {
                                 recoveryAttempts++
-                                FileLogger.w(TAG, "Hardware Decoder lost (Attempt $recoveryAttempts/3). Auto-recovering...")
+                                FileLogger.w(
+                                    TAG,
+                                    "Hardware Decoder lost (Attempt $recoveryAttempts/3). Auto-recovering..."
+                                )
 
                                 release()
 
-                                CoroutineScope(Dispatchers.Main).launch {
+                                retryJob = mainScope.launch {
                                     delay(2000)
                                     // Trigger error callback so service can re-initialize if visible
                                     listener.onPlayerError(error)
@@ -245,6 +247,30 @@ class WallpaperPlayer(
                             return
                         }
                         listener.onVideoSizeChanged(videoSize.width, videoSize.height)
+                    }
+
+                    override fun onTracksChanged(tracks: Tracks) {
+                        super.onTracksChanged(tracks)
+                        val mediaId = player?.currentMediaItem?.mediaId ?: ""
+                        for (group in tracks.groups) {
+                            if (group.type == C.TRACK_TYPE_VIDEO && group.isSelected) {
+                                for (i in 0 until group.length) {
+                                    if (group.isTrackSelected(i)) {
+                                        val frameRate = group.getTrackFormat(i).frameRate
+                                        if (frameRate != Format.NO_VALUE.toFloat() && frameRate > 0f && frameRate.isFinite()) {
+                                            listener.onVideoFrameRateChanged(mediaId, frameRate)
+                                        } else {
+                                            FileLogger.i(
+                                                TAG,
+                                                "Video track reports unknown frame rate ($frameRate); clearing track vote."
+                                            )
+                                            listener.onVideoFrameRateChanged(mediaId, 0f)
+                                        }
+                                        return
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -269,12 +295,14 @@ class WallpaperPlayer(
 
                 if (surface != null) {
                     this.setVideoSurface(surface)
-                    this.prepare()
                 }
             }
     }
 
     fun release() {
+        retryJob?.cancel()
+        retryJob = null
+
         player?.let { p ->
             FileLogger.i(TAG, "Releasing ExoPlayer...")
 
@@ -304,5 +332,31 @@ class WallpaperPlayer(
 
     fun releaseAsync() = playbackScope.launch {
         release()
+    }
+
+    /**
+     * Releases the underlying ExoPlayer on [playbackDispatcher], cancels internal scopes,
+     * and quits [playbackThread]. Must be called when the owning Engine is destroyed.
+     */
+    suspend fun destroySuspend() {
+        try {
+            kotlinx.coroutines.withContext(playbackDispatcher) {
+                release()
+            }
+        } finally {
+            shutdownThread()
+        }
+    }
+
+    /**
+     * Cancels internal scopes and quits [playbackThread] safely.
+     * Safe to call as a fallback if [destroySuspend] times out.
+     */
+    fun shutdownThread() {
+        retryJob?.cancel()
+        retryJob = null
+        playbackScope.cancel()
+        mainScope.cancel()
+        playbackThread.quitSafely()
     }
 }

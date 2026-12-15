@@ -57,7 +57,6 @@
     <string name="error_cannot_play_video">Impossibile riprodurre questo file video.</string>
     <string name="error_file_picker_not_available">Il selettore file non è disponibile nel sistema!</string>
     <string name="error_could_not_read_video_duration">Impossibile leggere la durata del video.</string>
-    <string name="warning_random_start_time_delay">Random potrebbe causare ritardi a causa della ricerca</string>
     <string name="error_video_too_large">Video troppo grande! La risoluzione massima supportata è 4K (UHD).</string>
     <string name="error_open_settings_failed">Impossibile aprire le impostazioni</string>
     <string name="error_no_browser">Impossibile aprire il browser</string>
@@ -87,7 +86,6 @@
     <string name="start_time_label">All\'avvio</string>
     <string name="start_time_resume">Riprendi</string>
     <string name="start_time_restart">Riavvia</string>
-    <string name="start_time_random">Casuale</string>
 
     <string name="breadcrumb_zoom">Zoom</string>
     <string name="breadcrumb_pan">Pan</string>
@@ -141,4 +139,17 @@
     <!-- Undead Affects -->
     <string name="undead_affects_description">Reazioni fisiche innescate dal contatto con la superficie della home.</string>
     <string name="undead_affects_haptics_description">Risposta di vibrazione al contatto fisico.</string>
+
+    <!-- Preview & Theme / Backdrops -->
+    <string name="dismiss_preview">Nascondi anteprima</string>
+    <string name="restore_preview">Ripristina anteprima flottante</string>
+    <string name="breadcrumb_backdrop">Sfondo</string>
+    <string name="breadcrumb_accent">Accento</string>
+    <string name="theme_header">Tema</string>
+    <string name="backdrop_label">Sfondo tela</string>
+    <string name="backdrop_mode_ambient">Sfocatura ambientale</string>
+    <string name="backdrop_mode_solid">Colore pieno</string>
+    <string name="accent_label">Accento Material You</string>
+    <string name="accent_mode_auto">Palette automatica</string>
+    <string name="accent_mode_custom">Colore personalizzato</string>
 </resources>

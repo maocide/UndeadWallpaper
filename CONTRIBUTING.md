@@ -53,7 +53,7 @@ If you need capabilities outside our core scope:
 
 ## Deprecation & Binary Integrity
 
-* **Latest Architecture Only:** Active development, issue tracking, and maintenance apply strictly to the latest release (`v1.4.7+`) targeting Android 12+ (`API 31+`).
+* **Latest Architecture Only:** Active development and maintenance apply strictly to the latest release (`v1.5.1+`) targeting Android 12+ (`API 31+`).
 * **Zero Legacy Backports:** Builds prior to the current release are permanently deprecated. Historical binaries are not maintained, supported, or mirrored.
 * **Untrusted Repacks:** Official builds are distributed strictly through **Google Play** (or compiled directly from this source repository). Third-party mirrors, automated APK scrapers, or modified repacks with altered signatures are untrusted and unsupported.
 
@@ -61,7 +61,7 @@ If you need capabilities outside our core scope:
 
 ## Submitting Changes
 
-1. **Discuss First:** Before writing code, open an issue to discuss your proposal and ensure it aligns with the engine's architectural goals.
+1. **Check the Pillars First:** This is a solo-maintained project and external pull requests are accepted selectively. For custom workflows or out-of-scope features, fork freely under GPLv3.
 2. **Keep it Atomic:** One pull request = one specific fix or enhancement. Do not bundle UI refactors with engine modifications.
 3. **Verify on Hardware:** Test your changes on physical Android hardware across different refresh rates and OS versions.
 

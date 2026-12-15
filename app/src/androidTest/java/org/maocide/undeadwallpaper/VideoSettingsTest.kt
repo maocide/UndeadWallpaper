@@ -29,25 +29,25 @@ class VideoSettingsTest {
             fileName = "video2.mp4",
             displayName = "Video 2" // Different metadata, but visual transforms are identical
         )
-        assertTrue("Settings with only non-visual differences should match", baseSettings.hasSameVisualTransformsAs(identicalVisuals))
+        assertTrue("Settings with only non-visual differences should match", baseSettings.hasSameVisualTransformsAs(identicalVisuals, isBackdropVisible = true))
 
         val differentScaling = baseSettings.copy(scalingMode = ScalingMode.FIT)
-        assertFalse("Different scaling mode should not match", baseSettings.hasSameVisualTransformsAs(differentScaling))
+        assertFalse("Different scaling mode should not match", baseSettings.hasSameVisualTransformsAs(differentScaling, isBackdropVisible = true))
 
         val differentZoom = baseSettings.copy(zoom = 1.5f)
-        assertFalse("Different zoom should not match", baseSettings.hasSameVisualTransformsAs(differentZoom))
+        assertFalse("Different zoom should not match", baseSettings.hasSameVisualTransformsAs(differentZoom, isBackdropVisible = true))
 
         val differentPan = baseSettings.copy(positionX = 0.0f)
-        assertFalse("Different panning should not match", baseSettings.hasSameVisualTransformsAs(differentPan))
+        assertFalse("Different panning should not match", baseSettings.hasSameVisualTransformsAs(differentPan, isBackdropVisible = true))
         
         val differentBrightness = baseSettings.copy(brightness = 0.5f)
-        assertFalse("Different brightness should not match", baseSettings.hasSameVisualTransformsAs(differentBrightness))
+        assertFalse("Different brightness should not match", baseSettings.hasSameVisualTransformsAs(differentBrightness, isBackdropVisible = true))
 
         val differentContrast = baseSettings.copy(contrast = 1.2f)
-        assertFalse("Different contrast should not match", baseSettings.hasSameVisualTransformsAs(differentContrast))
+        assertFalse("Different contrast should not match", baseSettings.hasSameVisualTransformsAs(differentContrast, isBackdropVisible = true))
 
         val differentSaturation = baseSettings.copy(saturation = 0.0f)
-        assertFalse("Different saturation should not match", baseSettings.hasSameVisualTransformsAs(differentSaturation))
+        assertFalse("Different saturation should not match", baseSettings.hasSameVisualTransformsAs(differentSaturation, isBackdropVisible = true))
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.maocide.undeadwallpaper.ui.preview
 
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.view.Display
 import android.view.Gravity
 import android.view.TextureView
 import android.view.View
@@ -24,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,10 +35,12 @@ import org.maocide.undeadwallpaper.R
 import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.data.VideoFileManager
 import org.maocide.undeadwallpaper.databinding.FragmentSettingsBinding
+import org.maocide.undeadwallpaper.model.BackdropMode
+import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
+import org.maocide.undeadwallpaper.render.RenderShaders
 import org.maocide.undeadwallpaper.utils.BlurHelper
 import org.maocide.undeadwallpaper.utils.DisplayGeometryHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
-import java.io.File
 import java.io.FileNotFoundException
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -63,7 +67,12 @@ class VideoPreviewController(
     private var previewPlayer: ExoPlayer? = null
     private var previewGlRenderer: PreviewVideoRenderer? = null
     private var previewSurfaceAttachmentJob: Job? = null
+    private var decoderRetryJob: Job? = null
     private var blurLoadJob: Job? = null
+    private var ambientLoadJob: Job? = null
+    private var lastAmbientVideoUri: String = ""
+    private var lastRequestedUri: Uri? = null
+    private var decoderRetryCount: Int = 0
     private var isHostResumed: Boolean = false
 
     private val layoutChangeListener =
@@ -88,7 +97,7 @@ class VideoPreviewController(
 
         binding.videoPreview.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-                if (!isHostResumed) return
+                if (!isHostResumed || !isDefaultDisplay()) return
                 ensureGlRenderer().onSurfaceAvailable(surface, width, height)
                 attachPlayerToGlSurface()
             }
@@ -136,7 +145,26 @@ class VideoPreviewController(
         }
     }
 
+    private fun isDefaultDisplay(): Boolean {
+        val displayId = binding.videoPreview.display?.displayId
+            ?: binding.root.context.display?.displayId
+            ?: Display.DEFAULT_DISPLAY
+        if (displayId != Display.DEFAULT_DISPLAY) {
+            if (BuildConfig.DEBUG) {
+                FileLogger.d(tag, "DisplayConfinement: preview displayId=$displayId blocked")
+            }
+            return false
+        }
+        return true
+    }
+
     fun loadVideo(uri: Uri) {
+        if (!isDefaultDisplay()) return
+        cancelDecoderRetry()
+        if (uri != lastRequestedUri) {
+            decoderRetryCount = 0
+            lastRequestedUri = uri
+        }
         val renderer = ensureGlRenderer()
         val surface = renderer.getVideoSurface()
 
@@ -168,6 +196,12 @@ class VideoPreviewController(
                     volume = 0f
 
                     addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_READY) {
+                                decoderRetryCount = 0
+                            }
+                        }
+
                         override fun onVideoSizeChanged(videoSize: VideoSize) {
                             if (videoSize.width > 0 && videoSize.height > 0) {
                                 previewGlRenderer?.setVideoSize(videoSize.width, videoSize.height)
@@ -191,9 +225,43 @@ class VideoPreviewController(
                             }
 
                             if (isFileNotFound) {
-                                val newUri = preferencesManager.getActiveVideoUri()
-                                if (newUri != null) {
-                                    onVideoMigrated(newUri.toUri())
+                                val failedUri = lastRequestedUri ?: getSelectedVideoUri()
+                                val newUri = preferencesManager.getActiveVideoUri()?.toUri()
+                                if (newUri != null && newUri != failedUri) {
+                                    onVideoMigrated(newUri)
+                                    return
+                                }
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.error_cannot_play_video),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                releasePlayer()
+                                return
+                            }
+
+                            val isTransientDecoderError =
+                                error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                                        error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+
+                            if (isTransientDecoderError && decoderRetryCount < MAX_DECODER_RETRIES && isHostResumed) {
+                                val retryUri = lastRequestedUri ?: getSelectedVideoUri()
+                                decoderRetryCount++
+                                releasePlayer()
+                                if (retryUri != null) {
+                                    FileLogger.w(
+                                        tag,
+                                        "Transient preview decoder error (${error.errorCodeName}); retrying once in ${DECODER_RETRY_DELAY_MS}ms."
+                                    )
+                                    decoderRetryJob = coroutineScope.launch {
+                                        delay(DECODER_RETRY_DELAY_MS)
+                                        val activeUri = getSelectedVideoUri()
+                                        if (isHostResumed && isDefaultDisplay() && activeUri == retryUri) {
+                                            loadVideo(retryUri)
+                                        }
+                                    }
                                 }
                                 return
                             }
@@ -203,6 +271,7 @@ class VideoPreviewController(
                                 context.getString(R.string.error_cannot_play_video),
                                 Toast.LENGTH_SHORT
                             ).show()
+                            releasePlayer()
                         }
                     })
                 }
@@ -210,37 +279,37 @@ class VideoPreviewController(
             previewFsm.processEvent(PreviewFsm.PreviewEvent.PlayerAttached(player))
         }
 
+        player.setMediaItem(MediaItem.fromUri(uri))
+
         if (surface != null && surface.isValid) {
             player.setVideoSurface(surface)
+            player.prepare()
         } else {
             attachPlayerToGlSurface()
         }
 
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.prepare()
-
         refreshTransforms(uri = uri, forceRedraw = false)
 
         blurLoadJob?.cancel()
-        uri.path?.let { path ->
-            blurLoadJob = coroutineScope.launch {
-                try {
-                    val file = File(path)
-                    if (file.exists()) {
-                        val bitmap = withContext(Dispatchers.IO) {
-                            videoFileManager.getOrLoadThumbnailCached(file)
-                                ?: videoFileManager.getOrGenerateThumbnail(file)
-                        }
-                        if (bitmap != null) {
-                            BlurHelper.applyBlurToImageView(binding.ivVideoBlurBg, bitmap)
-                        }
+        blurLoadJob = coroutineScope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    val file = videoFileManager.resolveLocalVideoFile(uri)
+                    if (file != null && file.exists()) {
+                        videoFileManager.getOrLoadThumbnailCached(file)
+                            ?: videoFileManager.getOrGenerateThumbnail(file)
+                    } else {
+                        null
                     }
-                } catch (e: Exception) {
-                    if (e is CancellationException) {
-                        throw e // Rethrow to let the coroutine framework handle the cancellation
-                    }
-                    FileLogger.e(tag, "Error loading thumbnail for blurred background", e)
                 }
+                if (bitmap != null) {
+                    BlurHelper.applyBlurToImageView(binding.ivVideoBlurBg, bitmap)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    throw e // Rethrow to let the coroutine framework handle the cancellation
+                }
+                FileLogger.e(tag, "Error loading thumbnail for blurred background", e)
             }
         }
     }
@@ -260,12 +329,59 @@ class VideoPreviewController(
             renderer.setVideoSize(w, h)
         }
         renderer.publishTransforms(settings)
+        binding.ivVideoBlurBg.colorFilter = RenderShaders.createColorFilter(
+            brightness = settings.brightness,
+            contrast = settings.contrast,
+            saturation = settings.saturation
+        )
+
+        val targetUriString = targetUri.toString()
+        val previewW = binding.videoPreview.width.takeIf { it > 0 } ?: binding.previewFrameContainer.width
+        val previewH = binding.videoPreview.height.takeIf { it > 0 } ?: binding.previewFrameContainer.height
+        val isBackdropVisible = RenderGeometryCalculator.isBackdropPotentiallyVisible(
+            settings = settings,
+            viewportWidth = previewW,
+            viewportHeight = previewH,
+            isParallaxEnabled = false
+        )
+
+        if (settings.backdropMode == BackdropMode.SOLID_COLOR || !isBackdropVisible) {
+            ambientLoadJob?.cancel()
+            ambientLoadJob = null
+            lastAmbientVideoUri = ""
+            renderer.setAmbientBackdrop(null)
+        } else if (targetUriString != lastAmbientVideoUri) {
+            lastAmbientVideoUri = targetUriString
+            ambientLoadJob?.cancel()
+            ambientLoadJob = coroutineScope.launch {
+                try {
+                    val ambientBitmap = withContext(Dispatchers.IO) {
+                        videoFileManager.getOrGenerateAmbientBackdrop(targetUri)
+                    }
+                    previewGlRenderer?.setAmbientBackdrop(ambientBitmap)
+                    previewGlRenderer?.requestRender()
+                } catch (e: Exception) {
+                    if (e is CancellationException) {
+                        throw e
+                    }
+                    FileLogger.e(tag, "Error loading ambient backdrop for preview", e)
+                }
+            }
+        }
+
         if (forceRedraw) {
             renderer.requestRender()
         }
     }
 
     fun onResume(targetUri: Uri?) {
+        cancelDecoderRetry()
+        decoderRetryCount = 0
+        if (!isDefaultDisplay()) {
+            releasePlayer()
+            releaseGlRenderer()
+            return
+        }
         isHostResumed = true
         previewFsm.processEvent(PreviewFsm.PreviewEvent.HostResumed(true))
         updateSurfaceDimensions()
@@ -276,6 +392,8 @@ class VideoPreviewController(
 
     fun onPause() {
         isHostResumed = false
+        cancelDecoderRetry()
+        decoderRetryCount = 0
         previewFsm.processEvent(PreviewFsm.PreviewEvent.HostResumed(false))
         releasePlayer()
         releaseGlRenderer()
@@ -283,8 +401,14 @@ class VideoPreviewController(
 
     fun cleanup() {
         isHostResumed = false
+        cancelDecoderRetry()
+        decoderRetryCount = 0
+        lastRequestedUri = null
         blurLoadJob?.cancel()
         blurLoadJob = null
+        ambientLoadJob?.cancel()
+        ambientLoadJob = null
+        lastAmbientVideoUri = ""
         binding.videoPreviewContainer.removeOnLayoutChangeListener(layoutChangeListener)
         binding.videoPreview.surfaceTextureListener = null
         releasePlayer()
@@ -329,12 +453,24 @@ class VideoPreviewController(
             }
             if (surface != null && surface.isValid && previewPlayer === player && previewGlRenderer === renderer) {
                 player.setVideoSurface(surface)
+                if (player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
+                }
                 refreshTransforms(forceRedraw = false)
+            } else if (previewPlayer === player && previewGlRenderer === renderer) {
+                FileLogger.e(tag, "Preview GL surface unavailable; aborting preview playback.")
+                releasePlayer()
             }
         }
     }
 
+    private fun cancelDecoderRetry() {
+        decoderRetryJob?.cancel()
+        decoderRetryJob = null
+    }
+
     private fun releasePlayer() {
+        cancelDecoderRetry()
         previewSurfaceAttachmentJob?.cancel()
         previewSurfaceAttachmentJob = null
         previewFsm.processEvent(PreviewFsm.PreviewEvent.PlayerReleased)
@@ -347,6 +483,9 @@ class VideoPreviewController(
     private fun releaseGlRenderer() {
         previewSurfaceAttachmentJob?.cancel()
         previewSurfaceAttachmentJob = null
+        ambientLoadJob?.cancel()
+        ambientLoadJob = null
+        lastAmbientVideoUri = ""
         previewGlRenderer?.release()
         previewGlRenderer = null
     }
@@ -357,6 +496,8 @@ class VideoPreviewController(
         private const val PREVIEW_BUFFER_FOR_PLAYBACK_MS = 50
         private const val PREVIEW_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS = 150
         private const val PREVIEW_BUFFER_BYTES = 2 * 1024 * 1024
+        private const val MAX_DECODER_RETRIES = 1
+        private const val DECODER_RETRY_DELAY_MS = 300L
 
         /**
          * Pure calculation of phone frame dimensions inside the blurred preview container.

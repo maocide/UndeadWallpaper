@@ -1,6 +1,7 @@
 package org.maocide.undeadwallpaper.data
 
 import org.maocide.undeadwallpaper.model.PlaybackMode
+import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 
 import android.content.Context
 import android.net.Uri
@@ -120,6 +121,12 @@ class PlaylistManager(
 
         // Map lookup
         val baseSettings = settingsMap[baseFileName] ?: prefs.getVideoSettings(baseFileName)
+        val isBackdropVisible = RenderGeometryCalculator.isBackdropPotentiallyVisible(
+            settings = baseSettings,
+            viewportWidth = prefs.getRawScreenShortSide(),
+            viewportHeight = prefs.getRawScreenLongSide(),
+            isParallaxEnabled = prefs.isParallaxEnabled()
+        )
 
         // Figure out our current position in the sequence
         var currentIndex = actualPlaylistUris.indexOf(currentUri)
@@ -158,7 +165,7 @@ class PlaylistManager(
             val nextSettings = settingsMap[nextFileName] ?: prefs.getVideoSettings(nextFileName)
 
             // Check transforms difference in VideoSettings model that would require GL matrix/uniforms updates
-            if (baseSettings.hasSameVisualTransformsAs(nextSettings)) {
+            if (baseSettings.hasSameVisualTransformsAs(nextSettings, isBackdropVisible = isBackdropVisible)) {
                 chunkUris.add(nextUriStr)
             } else {
                 // Settings differ, break

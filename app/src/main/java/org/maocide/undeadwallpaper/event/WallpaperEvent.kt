@@ -13,4 +13,5 @@ sealed interface WallpaperEvent {
     data object ParallaxChanged : WallpaperEvent
     data object KineticSettingsChanged : WallpaperEvent
     data object StatusBarColorChanged : WallpaperEvent
+    data class ThemeColorsChanged(val isAnchorVideo: Boolean) : WallpaperEvent
 }

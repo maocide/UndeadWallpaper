@@ -22,23 +22,29 @@ object FileLogger {
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private var isInitialized = false
     private var isLoggingEnabled = false
-    private val logExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val logExecutor by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "FileLoggerThread")
+        }
+    }
     private val URI_REGEX = Regex("content://[\\w\\.\\-\\/]+")
     private val STORAGE_REGEX = Regex("/storage/[\\w\\-]+/[\\w\\.\\-\\/]+")
 
     /**
      * Sets whether file logging should actively write to the file.
+     * Strictly no-op in release builds.
      */
     fun setLoggingEnabled(enabled: Boolean) {
+        if (!BuildConfig.DEBUG) return
         isLoggingEnabled = enabled
     }
 
     /**
      * Initializes the logger by setting up the file in the app's internal files directory.
-     * This must be called before attempting to log to a file.
+     * Strictly no-op in release builds so zero disk directories or threads are allocated.
      */
     fun init(context: Context) {
-        if (isInitialized) return
+        if (!BuildConfig.DEBUG || isInitialized) return
 
         // Use the filesDir so it's persistent across restarts and not easily cleared by the system
         val logsDir = File(context.filesDir, "logs")
@@ -114,80 +120,74 @@ object FileLogger {
     }
 
     /**
-     * Debug log
+     * Debug log (debug builds only; stripped by R8 in release)
      */
     fun d(tag: String, msg: String, tr: Throwable? = null) {
-        if (!BuildConfig.DEBUG && !isLoggingEnabled) return
+        if (!BuildConfig.DEBUG) return
         logExecutor.execute {
             val cleanMsg = sanitize(msg)
             val cleanTr = tr?.let { sanitize(Log.getStackTraceString(it)) }
 
-            if (BuildConfig.DEBUG) {
-                if (cleanTr != null) Log.d(tag, "$cleanMsg\n$cleanTr") else Log.d(tag, cleanMsg)
-            }
+            if (cleanTr != null) Log.d(tag, "$cleanMsg\n$cleanTr") else Log.d(tag, cleanMsg)
             writeToFile("D", tag, cleanMsg, cleanTr)
         }
     }
 
     /**
-     * Info log
+     * Info log (debug builds only; stripped by R8 in release)
      */
     fun i(tag: String, msg: String, tr: Throwable? = null) {
-        if (!BuildConfig.DEBUG && !isLoggingEnabled) return
+        if (!BuildConfig.DEBUG) return
         logExecutor.execute {
             val cleanMsg = sanitize(msg)
             val cleanTr = tr?.let { sanitize(Log.getStackTraceString(it)) }
 
-            if (BuildConfig.DEBUG) {
-                if (cleanTr != null) Log.i(tag, "$cleanMsg\n$cleanTr") else Log.i(tag, cleanMsg)
-            }
+            if (cleanTr != null) Log.i(tag, "$cleanMsg\n$cleanTr") else Log.i(tag, cleanMsg)
             writeToFile("I", tag, cleanMsg, cleanTr)
         }
     }
 
     /**
-     * Warning log
+     * Warning log (debug builds only; stripped by R8 in release)
      */
     fun w(tag: String, msg: String, tr: Throwable? = null) {
-        if (!BuildConfig.DEBUG && !isLoggingEnabled) return
+        if (!BuildConfig.DEBUG) return
         logExecutor.execute {
             val cleanMsg = sanitize(msg)
             val cleanTr = tr?.let { sanitize(Log.getStackTraceString(it)) }
 
-            if (BuildConfig.DEBUG) {
-                if (cleanTr != null) Log.w(tag, "$cleanMsg\n$cleanTr") else Log.w(tag, cleanMsg)
-            }
+            if (cleanTr != null) Log.w(tag, "$cleanMsg\n$cleanTr") else Log.w(tag, cleanMsg)
             writeToFile("W", tag, cleanMsg, cleanTr)
         }
     }
 
     /**
-     * Error log
+     * Error log (debug builds only; stripped by R8 in release)
      */
     fun e(tag: String, msg: String, tr: Throwable? = null) {
-        if (!BuildConfig.DEBUG && !isLoggingEnabled) return
+        if (!BuildConfig.DEBUG) return
         logExecutor.execute {
             val cleanMsg = sanitize(msg)
             val cleanTr = tr?.let { sanitize(Log.getStackTraceString(it)) }
 
-            if (BuildConfig.DEBUG) {
-                if (cleanTr != null) Log.e(tag, "$cleanMsg\n$cleanTr") else Log.e(tag, cleanMsg)
-            }
+            if (cleanTr != null) Log.e(tag, "$cleanMsg\n$cleanTr") else Log.e(tag, cleanMsg)
             writeToFile("E", tag, cleanMsg, cleanTr)
         }
     }
 
     /**
-     * Returns the current log file.
+     * Returns the current log file (null in release builds).
      */
     fun getLogFile(): File? {
+        if (!BuildConfig.DEBUG) return null
         return logFile
     }
 
     /**
-     * Clears the current log file.
+     * Clears the current log file (no-op in release builds).
      */
     fun clearLog() {
+        if (!BuildConfig.DEBUG) return
         logExecutor.execute {
             if (logFile?.exists() == true) {
                 logFile?.delete()

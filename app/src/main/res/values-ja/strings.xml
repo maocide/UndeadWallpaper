@@ -56,7 +56,6 @@
     <string name="error_cannot_play_video">このビデオファイルは再生できません。</string>
     <string name="error_file_picker_not_available">ファイルピッカーがシステムで利用できません。</string>
     <string name="error_could_not_read_video_duration">動画の長さを読み取れませんでした。</string>
-    <string name="warning_random_start_time_delay">ランダムはシークによる遅延を引き起こす可能性があります</string>
     <string name="error_video_too_large">ビデオが大きすぎます！最大対応解像度は4K（UHD）です。</string>
     <string name="error_cannot_remove_last_video">プレイリストの最後の動画は外せません</string>
     <string name="error_open_settings_failed">設定を開けませんでした</string>
@@ -87,7 +86,6 @@
     <string name="start_time_label">再生開始</string>
     <string name="start_time_resume">続きから</string>
     <string name="start_time_restart">最初から</string>
-    <string name="start_time_random">ランダム</string>
 
     <string name="breadcrumb_zoom">ズーム</string>
     <string name="breadcrumb_pan">パン</string>
@@ -140,4 +138,17 @@
     <!-- Undead Affects -->
     <string name="undead_affects_description">ホーム画面の表面への接触によって引き起こされる物理反応。</string>
     <string name="undead_affects_haptics_description">物理接触時の振動レスポンス。</string>
+
+    <!-- Preview & Theme / Backdrops -->
+    <string name="dismiss_preview">プレビューを閉じる</string>
+    <string name="restore_preview">フローティングプレビューを復元</string>
+    <string name="breadcrumb_backdrop">背景</string>
+    <string name="breadcrumb_accent">アクセント</string>
+    <string name="theme_header">テーマ</string>
+    <string name="backdrop_label">背景キャンバス</string>
+    <string name="backdrop_mode_ambient">アンビエントぼかし</string>
+    <string name="backdrop_mode_solid">単色</string>
+    <string name="accent_label">Material You アクセント</string>
+    <string name="accent_mode_auto">自動パレット</string>
+    <string name="accent_mode_custom">カスタムカラー</string>
 </resources>

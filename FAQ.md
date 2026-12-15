@@ -14,7 +14,7 @@
 * **Why Dual-Service Workarounds Fail:** Supporting both from one app requires hardcoding two duplicate `WallpaperService` stubs, alternating video bindings blindly, and dumping users into Android's confusing system picker to guess which service goes where—usually limited to one static clip per screen.
 * **Hardware Decoder Exhaustion:** Running two concurrent video playlists inside one app process/VM collides directly over hardware `MediaCodec` decoders, triggering frame freezes and decoder starvation whenever the OS switches between Lock and Home. *(Two isolated app VMs handle dual hardware decoding cleaner than jamming duplicated services into one package.)* Until Android exposes a unified multi-target Live Wallpaper API, UndeadWallpaper remains focused on one deterministic, decoder-safe pipeline.
 
-**Q: How do Undead Affects work? Why don\'t they trigger on some phones?**
+**Q: How do Undead Affects work? Why don't they trigger on some phones?**
 
 **A:** Undead Affects is a high-performance kinetic physics engine calculated via real-time spring math and vsync Choreographer interpolation. Reactions (Shake, Hop, Bounce) are projected instantaneously through OpenGL matrix transforms at your display's native refresh rate—with synchronized haptics and zero video decoder overhead.
 
@@ -46,7 +46,7 @@
 **A:** Because a GIF is not really a video... it is an image sequence.
 
 * **The Battery Killer:** Playing a GIF forces your phone's CPU to manually decode and draw every single frame continuously. Apps that allow this cause massive, silent battery drain.
-* **The Video Advantage:** Actual video files (`.mp4`, `.mkv`) use native hardware acceleration. Your phone has a dedicated silicon chip just for decoding video, which is incredibly efficient and uses almost zero extra battery (perfect for handheld gaming devices and power users!).
+* **The Video Advantage:** Actual video files (`.mp4`, `.mkv`) use native hardware acceleration. Your phone has a dedicated silicon chip just for decoding video, which is incredibly efficient and uses almost zero extra battery (built to lurk on your home screen and draw power like a PNG!).
 * **The Fix:** Convert the GIF into an `.mp4` clip first.
 
 **Q: When I open my app drawer, the background blurs a static image of Zombillie instead of my video. Why?**
