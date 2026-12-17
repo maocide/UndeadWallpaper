@@ -68,9 +68,11 @@ In controlled laboratory tests conducted on real retail phones (unplugged, stead
 *†Measured head-to-head on the same locked quarantine Pixel 4a (SD 730G, Android 13, default battery optimization settings), same 1080p48 test clip, same ExoPlayer + OpenGL ES stack, against an un-tuned top-ranking Play Store video wallpaper (left unnamed out of basic professional courtesy—if you want to verify, run your own frame-diff capture on a 48 fps clip).*
 
 **Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`):**
-* **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) at `< 0.5%` total phone power.
+* **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) for `< 0.5%` extra phone power.
 * **Budget Silicon Floor *(Pixel 3a XL, SD 670, Android 12)*:** **`~52%` of 1 core** (`~10.9 ms/frame`), `~157 MB` PSS, and **`0` leaked threads** after 40× picker churn.
 * **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` CPU** (`0` decoder wakeups)—hidden or locked means the engine sleeps. No silent battery vampire.
+
+**Full Reproducibility:** Exact `ffmpeg` test-clip generation, thermal/warmup gates, and stock `adb` / `SurfaceFlinger` / `perfetto` verification commands are published in **[BENCHMARKS.md](BENCHMARKS.md)**.
 
 > *\*Your actual production experience may vary. Code is supplied as-is. If you load 4K 120 fps uncompressed anime rips onto a budget phone, please reconsider both your battery life and your life choices.*
 
