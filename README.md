@@ -70,7 +70,7 @@ In controlled laboratory tests conducted on real retail phones (unplugged, stead
 **Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`):**
 * **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) for `< 0.5%` extra phone power.
 * **Budget Silicon Floor *(Pixel 3a XL, SD 670, Android 12)*:** **`~52%` of 1 core** (`~10.9 ms/frame`), `~157 MB` PSS, and **`0` leaked threads** after 40× picker churn.
-* **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` CPU** (`0` decoder wakeups)—hidden or locked means the engine sleeps. No silent battery vampire.
+* **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` of 1 core** (`0` decoder wakeups, 15-min soak)—hidden or locked means the engine sleeps. No silent battery vampire.
 
 **Full Reproducibility:** Exact `ffmpeg` test-clip generation, thermal/warmup gates, and stock `adb` / `SurfaceFlinger` / `perfetto` verification commands are published in **[BENCHMARKS.md](BENCHMARKS.md)**.
 
