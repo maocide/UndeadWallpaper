@@ -221,4 +221,4 @@ Inspect the `.pftrace` in [ui.perfetto.dev](https://ui.perfetto.dev) (or parse t
 | **Budget Silicon Floor** | Pixel 3a XL (SD 670, Android 12) | `~52%` of 1 core (`~10.9 ms/frame`), `~157 MB` PSS, `0` leaked threads after 40× picker churn |
 | **Hidden / Screen-Off** | Pixel 3a XL (15-min soak) | `0.9%` CPU, `0` decoder wakeups (`−12.6 mAh` whole-device vs. `−77.6 mAh` visible) |
 
-If you run this protocol on your own hardware and find a reproducible regression—with raw logs, `timestats` output, and `screenrecord` deltas—open an issue with the exact device, OS build, and clip parameters.
+Most live wallpaper apps claim "smooth" and "battery friendly" without publishing a single number. Run this protocol on your own silicon—with the bit-exact clip, raw `timestats`, and `screenrecord` deltas—to verify ours on real hardware instead of taking anyone's word for it.
