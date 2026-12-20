@@ -5,6 +5,8 @@
 ### An OpenGL-transformed, ExoPlayer-driven, video live wallpaper engine.
 ###### No telemetry. No ads. It runs the media you feed it, when you feed it.
 
+**Website:** [maocide.github.io/UndeadWallpaper](https://maocide.github.io/UndeadWallpaper/)
+
 
 <div align="center">
   <img src="assets/app_demo_vertical.webp" width="300" alt="UndeadWallpaper Demo">
@@ -70,7 +72,7 @@ In controlled laboratory tests conducted on real retail phones (unplugged, stead
 **Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`):**
 * **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) for `< 0.5%` extra phone power.
 * **Budget Silicon Floor *(Pixel 3a XL, SD 670, Android 12)*:** **`~52%` of 1 core** (`~10.9 ms/frame`), `~157 MB` PSS, and **`0` leaked threads** after 40× picker churn.
-* **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` of 1 core** (`0` decoder wakeups, 15-min soak)—hidden or locked means the engine sleeps. No silent battery vampire.
+* **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` of 1 core** (`~0.11%` of an 8-core CPU, `0` decoder wakeups, 15-min soak)—just Android's idle service heartbeat. Hidden or locked means the engine sleeps. No silent battery vampire.
 
 **Full Reproducibility:** Exact `ffmpeg` test-clip generation, thermal/warmup gates, and stock `adb` / `SurfaceFlinger` / `perfetto` verification commands are published in **[BENCHMARKS.md](BENCHMARKS.md)**.
 
@@ -121,7 +123,7 @@ Official binaries are distributed **only** through **[Google Play](https://play.
 | GitHub Releases (maintainer key, signed offline) | `62593e6325b6601d9a23c1a926fb2b6639d4fa2841c1b4fad849ad27ba96f0b8` |
 | Google Play (Play App Signing) | `f3fa6ccdc1269d329cfc14ddf7699481bffe59ab4a5f1852be78d37cb9a60a21` |
 
-Official builds declare **no `INTERNET` permission**. An APK carrying this name that requests network access is not ours.
+Official builds declare **no `INTERNET` permission** and **no privilege escalation of any kind** (no root, no ADB/shell bridges that can bypass missing manifest permissions such as `INTERNET`, no accessibility service, device admin, or notification listener). An APK carrying this name that requests network access or elevated privileges is not ours. Step-by-step verification and the full permission list: **[Official APK page](https://maocide.github.io/UndeadWallpaper/apk.html)**.
 
 ```bash
 # Android SDK build-tools (works for both GitHub and Play APKs)

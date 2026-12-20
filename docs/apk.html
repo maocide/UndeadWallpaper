@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Undead Wallpaper APK — Official Download &amp; Signature Verification</title>
+  <meta name="description" content="Download the official Undead Wallpaper APK for Android from Google Play or GitHub Releases, and verify its signing certificate (SHA-256) before installing. Free, open source, no INTERNET permission.">
+  <link rel="canonical" href="https://maocide.github.io/UndeadWallpaper/apk.html">
+  <link rel="icon" type="image/png" href="media/mascot.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Undead Wallpaper APK — Official Download &amp; Verification">
+  <meta property="og:description" content="Official channels and signing certificates for the Undead Wallpaper APK. Verify before you sideload.">
+  <meta property="og:url" content="https://maocide.github.io/UndeadWallpaper/apk.html">
+  <meta property="og:image" content="https://maocide.github.io/UndeadWallpaper/media/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./">
+        <img src="media/mascot.png" alt="Undead Wallpaper mascot" width="30" height="30">
+        <span>UNDEAD WALLPAPER</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="./#showcase">Showcase</a>
+        <a href="./#benchmarks">Benchmarks</a>
+        <a href="./#architecture">Design</a>
+        <a class="active" href="apk.html">Official APK</a>
+        <a href="lab.html">The Lab</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section style="border-top:none;">
+      <h1>Undead Wallpaper APK — Official Download</h1>
+      <p class="section-lead">Undead Wallpaper (<code>org.maocide.undeadwallpaper</code>) is published in exactly two places. Any other site offering the APK is a third-party copy: check its signing certificate below before installing it.</p>
+
+      <div class="cta-row" style="justify-content:flex-start;">
+        <a class="btn primary" href="https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper" rel="noopener">Google Play</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/releases/latest/" rel="noopener">GitHub Releases (APK)</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper" rel="noopener">Source Code (GPLv3)</a>
+      </div>
+
+      <div class="pill-row" style="justify-content:flex-start; margin-top:16px; margin-bottom:0;">
+        <span class="pill mint">FREE · GPLv3</span>
+        <span class="pill mint">NO INTERNET PERMISSION</span>
+        <span class="pill violet">ANDROID 12+</span>
+      </div>
+    </section>
+
+    <section id="certificates">
+      <h2>Signing Certificates (SHA-256)</h2>
+      <p class="section-lead">Each channel signs with its own key. An APK whose certificate matches neither is not an official build.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Official Channel</th>
+              <th>Signing Certificate (SHA-256)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>GitHub Releases</strong> (maintainer key)</td>
+              <td><code>62593e6325b6601d9a23c1a926fb2b6639d4fa2841c1b4fad849ad27ba96f0b8</code></td>
+            </tr>
+            <tr>
+              <td><strong>Google Play</strong> (Play App Signing)</td>
+              <td><code>f3fa6ccdc1269d329cfc14ddf7699481bffe59ab4a5f1852be78d37cb9a60a21</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="subline" style="margin-top:12px;">Because the keys differ, Android will not install a GitHub build over a Play build (or the reverse). To switch channels, uninstall first; your playlist and settings are not carried over.</p>
+    </section>
+
+    <section id="verify">
+      <h2>How to Verify an APK</h2>
+      <p class="section-lead">On a computer with the Android SDK build-tools:</p>
+      <pre><code>apksigner verify --print-certs UWU-&lt;version&gt;.apk
+# "Signer #1 certificate SHA-256 digest" must equal one of the values above
+
+aapt2 dump permissions UWU-&lt;version&gt;.apk
+# must list only the three permissions below
+
+aapt2 dump xmltree --file AndroidManifest.xml UWU-&lt;version&gt;.apk
+# full manifest: services, receivers, providers and exported flags</code></pre>
+
+      <div class="table-wrap" style="margin-top:16px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Permission an official build declares</th>
+              <th>Why</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>android.permission.VIBRATE</code></td>
+              <td>Haptic feedback for touch affects.</td>
+            </tr>
+            <tr>
+              <td><code>android.permission.HIDE_OVERLAY_WINDOWS</code></td>
+              <td>Hides other apps' overlays over the settings screens, so taps cannot be hijacked by a window drawn on top (tapjacking).</td>
+            </tr>
+            <tr>
+              <td><code>org.maocide.undeadwallpaper.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION</code></td>
+              <td>The app's own permission, added by AndroidX, so internal broadcasts cannot be sent by other apps.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="subline" style="margin-top:12px;">All three are install-time permissions: no runtime prompts. An official build also has:</p>
+      <ul class="subline">
+        <li>no <code>INTERNET</code> permission, analytics or ads;</li>
+        <li>no privilege escalation of any kind: no root, no ADB/shell bridges (which can bypass missing manifest permissions such as <code>INTERNET</code>), no accessibility service, device admin or notification listener;</li>
+        <li>no <code>&lt;queries&gt;</code> entry, so it cannot look up other installed apps;</li>
+        <li>only two components other apps can reach: the wallpaper service (bound by the system through <code>BIND_WALLPAPER</code>) and the launcher activity. AndroidX adds a profile receiver that only the shell can call (<code>DUMP</code>).</li>
+      </ul>
+      <p class="subline">An APK under this name that differs from this list is not ours. The list helps you spot a modified build; only the certificate proves origin.</p>
+    </section>
+
+    <section id="faq">
+      <h2>Mod APKs, iPhone and other builds</h2>
+      <p><strong>Is there an Undead Wallpaper mod APK?</strong> No. Every feature is free, with no ads, no in-app purchases and no premium tier, so a mod has nothing to unlock. A &ldquo;mod APK&rdquo; is a repackaged build signed with someone else's key: its certificate will not match the ones above, and it can contain any code.</p>
+      <p><strong>Is there an iPhone or iOS version?</strong> No. Undead Wallpaper is an Android live wallpaper. An iOS app using this name is not ours.</p>
+      <p><strong>Where do I get it?</strong> <a href="https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper" rel="noopener">Google Play</a> or <a href="https://github.com/maocide/UndeadWallpaper/releases/latest/" rel="noopener">GitHub Releases</a>. Downloads from anywhere else need the certificate check above.</p>
+    </section>
+
+    <section id="requirements">
+      <h2>Requirements</h2>
+      <p class="section-lead">Android 12 (API 31) or newer, with a GPU supporting OpenGL ES 2.0. Videos play from the app's own storage; nothing is downloaded.</p>
+      <div class="cta-row" style="justify-content:flex-start;">
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/blob/master/CHANGELOG.md" rel="noopener">Changelog</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/blob/master/FAQ.md" rel="noopener">FAQ</a>
+        <a class="btn" href="./">&larr; Back to Undead Wallpaper</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span>Undead Wallpaper &copy; maocide &middot; Licensed under <a href="https://github.com/maocide/UndeadWallpaper/blob/master/LICENSE" rel="noopener">GNU GPLv3</a>. Supplied as-is.</span>
+      <span>Zero cookies &middot; Zero trackers &middot; Zero third-party scripts.</span>
+    </div>
+  </footer>
+</body>
+</html>

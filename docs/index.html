@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Undead Wallpaper — Open-Source OpenGL ES Video Live Wallpaper for Android</title>
+  <meta name="description" content="Undead Wallpaper is a free, open-source (GPLv3) Android video live wallpaper engine built on OpenGL ES 2.0 and ExoPlayer. No ads, no INTERNET permission, VSYNC-aligned frame pacing, GPU color grading, ambient backdrops, and reproducible lab benchmarks.">
+  <link rel="canonical" href="https://maocide.github.io/UndeadWallpaper/">
+  <link rel="icon" type="image/png" href="media/mascot.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Undead Wallpaper — OpenGL ES + ExoPlayer Video Live Wallpaper Engine">
+  <meta property="og:description" content="No ads, no telemetry, no INTERNET permission. VSYNC-aligned frame pacing, real-time GPU color grading, Material You sync, and reproducible benchmarks.">
+  <meta property="og:url" content="https://maocide.github.io/UndeadWallpaper/">
+  <meta property="og:image" content="https://maocide.github.io/UndeadWallpaper/media/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Undead Wallpaper — a hand rising from the grave holding a phone displaying the zombie mascot">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css?v=3">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Undead Wallpaper",
+    "alternateName": "UndeadWallpaper",
+    "operatingSystem": "Android 12+",
+    "applicationCategory": "UtilitiesApplication",
+    "softwareVersion": "1.5.1",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "url": "https://maocide.github.io/UndeadWallpaper/",
+    "codeRepository": "https://github.com/maocide/UndeadWallpaper",
+    "downloadUrl": "https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper",
+    "author": {
+      "@type": "Person",
+      "name": "maocide",
+      "url": "https://github.com/maocide"
+    },
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "description": "Free, open-source (GPLv3) offline video live wallpaper engine for Android using OpenGL ES 2.0 and ExoPlayer with VSYNC-aligned frame pacing, real-time GPU color grading, ambient blurred backdrops, Material You extraction, and no INTERNET permission."
+  }
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoObject",
+    "name": "Undead Wallpaper Demo",
+    "description": "Live demo of Undead Wallpaper running hardware-decoded video playlists, OpenGL ES 2.0 color grading, Material You sync, and touch physics on Android.",
+    "thumbnailUrl": "https://maocide.github.io/UndeadWallpaper/media/og.jpg",
+    "contentUrl": "https://www.youtube.com/watch?v=CNklPsvsIyY",
+    "embedUrl": "https://www.youtube-nocookie.com/embed/CNklPsvsIyY"
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./">
+        <img src="media/mascot.png" alt="UndeadWallpaper mascot" width="30" height="30">
+        <span>UNDEAD WALLPAPER</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#showcase">Showcase</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#architecture">Design</a>
+        <a href="apk.html">Official APK</a>
+        <a href="lab.html">The Lab</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" style="border-top:none;">
+      <div class="hero-video" data-yt="CNklPsvsIyY">
+        <button class="hero-video-btn" type="button" aria-label="Play Undead Wallpaper demo video on YouTube (privacy-enhanced embed)">
+          <img class="hero-banner" src="media/banner.webp" alt="UndeadWallpaper — a hand rising from the grave holding a phone displaying the zombie mascot" width="1280" height="625">
+          <span class="hero-play-pill">
+            <span class="hero-play-icon" aria-hidden="true"></span>
+            <span>WATCH DEMO</span>
+          </span>
+        </button>
+      </div>
+      <noscript><p class="subline"><a href="https://youtu.be/CNklPsvsIyY" rel="noopener">Watch the demo video on YouTube &rarr;</a></p></noscript>
+      <h1>Undead Wallpaper</h1>
+      <p class="tagline">An OpenGL-transformed, ExoPlayer-driven, video live wallpaper engine for Android.</p>
+      <p class="subline">No telemetry. No ads. No network permission. It runs the media you feed it, when you feed it.</p>
+
+      <div class="pill-row">
+        <span class="pill mint">NO INTERNET PERMISSION</span>
+        <span class="pill mint">0.00 FOS$ · GPLv3</span>
+        <span class="pill violet">OPENGL ES 2.0 + MEDIA3</span>
+        <span class="pill">ANDROID 12+</span>
+        <span class="pill">0.9% OF 1 CORE SCREEN-OFF</span>
+      </div>
+
+      <div class="cta-row">
+        <a class="btn primary" href="https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper" rel="noopener">Get on Google Play</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/releases/latest/" rel="noopener">GitHub Releases APK</a>
+        <a class="btn" href="apk.html">Verify an APK</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/blob/master/BENCHMARKS.md" rel="noopener">Lab Methodology</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper" rel="noopener">Source Code</a>
+      </div>
+    </section>
+
+    <section id="showcase">
+      <h2>Engine Showcase</h2>
+      <p class="section-lead">Real-time OpenGL ES 2.0 transforms, live Material You synchronization, ambient backdrops, and seamless looping—running cleanly inside Android's native <code>WallpaperService</code>.</p>
+
+      <div class="showcase-split">
+        <div class="phone-frame">
+          <video autoplay muted loop playsinline preload="metadata" poster="media/demo_home_poster.webp" data-autoplay src="media/demo_home.mp4" aria-label="Undead Wallpaper live home-screen parallax demo"></video>
+        </div>
+        <div class="showcase-cards">
+          <article class="card">
+            <h3>Gapless Video Playlists</h3>
+            <p>Paginated playlist slots with Loop All and Shuffle execution, smart unlock-start states, and hardware-decoded gapless transitions.</p>
+          </article>
+          <article class="card">
+            <h3>Real-Time GPU Color Grading</h3>
+            <p>Per-video brightness, contrast, saturation, ambient blurred or solid backdrops, zoom, rotation, mirroring, and live phone-aspect preview calibration.</p>
+          </article>
+          <article class="card">
+            <h3>Material You &amp; Undead Affects</h3>
+            <p>Extracts graded palettes directly into Android's Material You theme (or override via 1D hue bar), plus VSYNC-driven tap physics (Bounce, Shake, Hop) with synchronized haptics.</p>
+          </article>
+        </div>
+      </div>
+      <!-- Parked 3-phone-frame grid: swap back to .grid-3 with demo_loop.mp4 / demo_color.mp4 / demo_monet.mp4 when ready. -->
+    </section>
+
+    <section id="benchmarks">
+      <h2>Scientifically Proven Performance</h2>
+      <p class="section-lead">Measured on unplugged retail phones with a bit-exact synthetic 1080p @ 48 fps clip, stock <code>adb</code>, <code>SurfaceFlinger --timestats</code>, <code>ffmpeg mpdecimate</code> frame-diff capture, and Pixel ODPM <code>perfetto</code> power rails. <a href="https://github.com/maocide/UndeadWallpaper/blob/master/BENCHMARKS.md" rel="noopener">Read the full reproducible protocol &rarr;</a></p>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-num">0 / 0 / 0</div>
+          <div class="stat-label">Drops / Freezes / Judder</div>
+          <p class="stat-sub">Exact 48.0 unique picture changes/s on 60 Hz Pixel 4a (vs. ~13 drops, 3 freezes, 8 judder).</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">~60 MB</div>
+          <div class="stat-label">Leaner Memory (PSS)</div>
+          <p class="stat-sub">198 MB vs. 257 MB even with playlists, GPU color grading, ambient blur, and parallax active.</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">98.8%</div>
+          <div class="stat-label">120 Hz VRR On-Cadence</div>
+          <p class="stat-sub">EGL presentation timestamps cut judder from 22% to &le;1.2% for &lt;0.5% extra phone power.</p>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num">0.9%</div>
+          <div class="stat-label">Off Means Off</div>
+          <p class="stat-sub">Of 1 CPU core (~0.11% of an 8-core SoC), with 0 decoder wakeups during a 15-min screen-off / hidden soak (Pixel 3a XL)&mdash;just Android's idle service heartbeat.</p>
+        </div>
+      </div>
+
+      <div class="timeline-box">
+        <h3>Why It Feels Smooth Without Burning GPU: On-Demand VSYNC</h3>
+        <p>Typical video wallpapers hammer the GPU every 60 Hz refresh even when no new video frame arrived. UndeadWallpaper draws strictly on decoded video frames, wakes at native 60/120 Hz <em>only</em> while you swipe or tap, and flatlines to 0 Hz when hidden.</p>
+        <svg class="timeline-svg" viewBox="0 0 880 198" role="img" aria-label="Frame timeline comparing blind 60 Hz duplicate draws against UndeadWallpaper on-demand VSYNC rendering">
+          <rect x="0" y="0" width="880" height="198" rx="10" fill="#0b0e14" stroke="#252c3b"/>
+
+          <!-- Track 1: Typical App -->
+          <text x="16" y="28" fill="#96a1b8" font-family="ui-monospace,monospace" font-size="11" font-weight="700">TYPICAL VIDEO WALLPAPER (59.8 draws/s on 48 fps clip &mdash; ~20% duplicate GPU spam)</text>
+          <line x1="16" y1="68" x2="864" y2="68" stroke="#252c3b" stroke-width="1"/>
+          <g fill="#5b667d">
+            <rect x="20" y="40" width="8" height="26" rx="2"/><rect x="34" y="40" width="8" height="26" rx="2"/>
+            <rect x="48" y="40" width="8" height="26" rx="2"/><rect x="62" y="40" width="8" height="26" rx="2"/>
+            <rect x="76" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="90" y="40" width="8" height="26" rx="2"/><rect x="104" y="40" width="8" height="26" rx="2"/>
+            <rect x="118" y="40" width="8" height="26" rx="2"/><rect x="132" y="40" width="8" height="26" rx="2"/>
+            <rect x="146" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="160" y="40" width="8" height="26" rx="2"/><rect x="174" y="40" width="8" height="26" rx="2"/>
+            <rect x="188" y="40" width="8" height="26" rx="2"/><rect x="202" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="244" y="40" width="8" height="26" rx="2"/><rect x="258" y="40" width="8" height="26" rx="2"/>
+            <rect x="272" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="286" y="40" width="8" height="26" rx="2"/><rect x="300" y="40" width="8" height="26" rx="2"/>
+            <rect x="314" y="40" width="8" height="26" rx="2"/><rect x="328" y="40" width="8" height="26" rx="2"/>
+            <rect x="342" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="356" y="40" width="8" height="26" rx="2"/><rect x="370" y="40" width="8" height="26" rx="2"/>
+            <rect x="384" y="40" width="8" height="26" rx="2"/><rect x="398" y="40" width="8" height="26" rx="2"/>
+            <rect x="412" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="426" y="40" width="8" height="26" rx="2"/><rect x="440" y="40" width="8" height="26" rx="2"/>
+            <rect x="454" y="40" width="8" height="26" rx="2"/><rect x="468" y="40" width="8" height="26" rx="2"/>
+            <rect x="482" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="496" y="40" width="8" height="26" rx="2"/><rect x="510" y="40" width="8" height="26" rx="2"/>
+            <rect x="524" y="40" width="8" height="26" rx="2"/><rect x="538" y="40" width="8" height="26" rx="2"/>
+            <rect x="552" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="566" y="40" width="8" height="26" rx="2"/><rect x="580" y="40" width="8" height="26" rx="2"/>
+            <rect x="594" y="40" width="8" height="26" rx="2"/><rect x="608" y="40" width="8" height="26" rx="2"/>
+            <rect x="622" y="40" width="8" height="26" rx="2" fill="#ff2a4b"/>
+            <rect x="636" y="40" width="8" height="26" rx="2"/><rect x="650" y="40" width="8" height="26" rx="2"/>
+          </g>
+          <text x="213" y="57" fill="#ff6b81" font-family="ui-monospace,monospace" font-size="10">FREEZE</text>
+          <text x="676" y="57" fill="#ff6b81" font-family="ui-monospace,monospace" font-size="10">RED = DUPLICATE FRAME DRAW</text>
+
+          <!-- Track 2: UndeadWallpaper -->
+          <text x="16" y="102" fill="#5cf29c" font-family="ui-monospace,monospace" font-size="11" font-weight="700">UNDEAD WALLPAPER (draws strictly when a video frame arrives &rarr; 120 Hz on touch/swipe &rarr; 0 Hz when hidden)</text>
+          <line x1="16" y1="150" x2="864" y2="150" stroke="#252c3b" stroke-width="1"/>
+
+          <!-- Steady video cadence (mint) -->
+          <g fill="#5cf29c">
+            <rect x="20" y="118" width="8" height="30" rx="2"/><rect x="44" y="118" width="8" height="30" rx="2"/>
+            <rect x="68" y="118" width="8" height="30" rx="2"/><rect x="92" y="118" width="8" height="30" rx="2"/>
+            <rect x="116" y="118" width="8" height="30" rx="2"/><rect x="140" y="118" width="8" height="30" rx="2"/>
+            <rect x="164" y="118" width="8" height="30" rx="2"/><rect x="188" y="118" width="8" height="30" rx="2"/>
+            <rect x="212" y="118" width="8" height="30" rx="2"/><rect x="236" y="118" width="8" height="30" rx="2"/>
+            <rect x="260" y="118" width="8" height="30" rx="2"/><rect x="284" y="118" width="8" height="30" rx="2"/>
+            <rect x="308" y="118" width="8" height="30" rx="2"/>
+          </g>
+
+          <!-- Interactive 120 Hz burst (pastel pink) -->
+          <rect x="336" y="112" width="176" height="40" rx="6" fill="rgba(244,114,182,0.12)" stroke="rgba(244,114,182,0.45)"/>
+          <g fill="#f472b6">
+            <rect x="344" y="118" width="5" height="30" rx="1.5"/><rect x="353" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="362" y="118" width="5" height="30" rx="1.5"/><rect x="371" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="380" y="118" width="5" height="30" rx="1.5"/><rect x="389" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="398" y="118" width="5" height="30" rx="1.5"/><rect x="407" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="416" y="118" width="5" height="30" rx="1.5"/><rect x="425" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="434" y="118" width="5" height="30" rx="1.5"/><rect x="443" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="452" y="118" width="5" height="30" rx="1.5"/><rect x="461" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="470" y="118" width="5" height="30" rx="1.5"/><rect x="479" y="118" width="5" height="30" rx="1.5"/>
+            <rect x="488" y="118" width="5" height="30" rx="1.5"/><rect x="497" y="118" width="5" height="30" rx="1.5"/>
+          </g>
+
+          <!-- Back to steady video cadence -->
+          <g fill="#5cf29c">
+            <rect x="528" y="118" width="8" height="30" rx="2"/><rect x="552" y="118" width="8" height="30" rx="2"/>
+            <rect x="576" y="118" width="8" height="30" rx="2"/><rect x="600" y="118" width="8" height="30" rx="2"/>
+            <rect x="624" y="118" width="8" height="30" rx="2"/><rect x="648" y="118" width="8" height="30" rx="2"/>
+          </g>
+
+          <!-- Screen off / hidden flatline -->
+          <line x1="674" y1="146" x2="860" y2="146" stroke="#5cf29c" stroke-width="2" stroke-dasharray="5 5" opacity="0.55"/>
+
+          <!-- Labels -->
+          <text x="20" y="176" fill="#5cf29c" font-family="ui-monospace,monospace" font-size="10">STEADY VIDEO CADENCE (0 DUPLICATES)</text>
+          <text x="342" y="176" fill="#f472b6" font-family="ui-monospace,monospace" font-size="10">TAP / PARALLAX (120 Hz)</text>
+          <text x="680" y="176" fill="#96a1b8" font-family="ui-monospace,monospace" font-size="10">HIDDEN / LOCKED (0.9% OF 1 CORE)</text>
+        </svg>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Head-to-Head Metric (Pixel 4a, 60 Hz, 1080p48)</th>
+              <th>UndeadWallpaper (v1.5.1)</th>
+              <th>Top Play App</th>
+              <th>What It Means</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Content-Level Pacing</strong> (19 s capture)</td>
+              <td class="val-good">0 drops / 0 freezes / 0 judder</td>
+              <td class="val-muted">~13 drops / 3 freezes / 8 judder</td>
+              <td>Exact 48.0 unique picture changes/sec (0.754 / 0.246 vs. 0.75 / 0.25 ideal).</td>
+            </tr>
+            <tr>
+              <td><strong>Surface Posts/s</strong> (VSYNC discipline)</td>
+              <td class="val-good">48.0 / s (rate-voted)</td>
+              <td class="val-muted">59.8 / s (~20% repeat draws)</td>
+              <td>Submits frames strictly when a real video frame is due—zero duplicate GPU spam.</td>
+            </tr>
+            <tr>
+              <td><strong>Memory Footprint (PSS)</strong></td>
+              <td class="val-good">198 MB</td>
+              <td class="val-muted">257 MB</td>
+              <td>~60 MB leaner even with playlists, color grading, ambient backdrops, and parallax active.</td>
+            </tr>
+            <tr>
+              <td><strong>Scheduler Wakeups</strong></td>
+              <td class="val-good">1,182 / s</td>
+              <td class="val-muted">1,470 / s</td>
+              <td>~20% fewer thread wakeups per second.</td>
+            </tr>
+            <tr>
+              <td><strong>Network / Trackers / Billing</strong></td>
+              <td class="val-good">No INTERNET permission / 0 bytes</td>
+              <td class="val-muted">INTERNET, Firebase, Billing SDKs</td>
+              <td>100% offline by design. Your wallpaper never phones home.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-3" style="margin-top:16px;">
+        <div class="card">
+          <h3>120 Hz VRR Flagship</h3>
+          <p><strong>Pixel 10 Pro (Android 17):</strong> VSYNC-aligned EGL timestamps cut back-to-back judder from <code>22%</code> down to <span class="val-good">&le; 1.2%</span> (<code>98.8%</code> on-cadence) for <code>&lt; 0.5%</code> extra phone power.</p>
+        </div>
+        <div class="card">
+          <h3>Budget Silicon Floor</h3>
+          <p><strong>Pixel 3a XL (SD 670, Android 12):</strong> <span class="val-good">~52% of 1 core</span> (<code>~10.9 ms/frame</code>), <code>~157 MB</code> PSS, and <code>0</code> leaked threads across 40&times; picker churn.</p>
+        </div>
+        <div class="card">
+          <h3>Off Means Off</h3>
+          <p><strong>15-min Screen-Off / Hidden Soak:</strong> <span class="val-good">0.9% of 1 core</span> (<code>~0.11%</code> of an 8-core CPU) with <code>0</code> decoder wakeups&mdash;just Android's idle service heartbeat.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <h2>Engine Architecture &amp; Design Boundaries</h2>
+      <p class="section-lead">Built to do one job reliably inside Android's background wallpaper lifecycle without bloat, hacks, or permission creep.</p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Offline by Design</h3>
+          <p>Official builds declare no <code>INTERNET</code> permission, no analytics SDKs, no ads, and no cloud crutches. Local videos stay inside scoped app storage. Playback is silent by design: no conflict with calls or music, and no audio track to decode, so less CPU and battery.</p>
+        </div>
+        <div class="card">
+          <h3>VSYNC-Aligned Single Engine</h3>
+          <p>Communicates surface frame-rate votes directly to Android and forwards ExoPlayer presentation timestamps to OpenGL—avoiding dual-decoder stalls and sleep-loop hacks.</p>
+        </div>
+        <div class="card">
+          <h3>Engine Lineage</h3>
+          <p>Written by a developer who built an OpenGL ES 2.0 Android game engine by hand, in Java with zero per-frame allocations, years before this project. Same discipline here: per-frame state is reused in place, and the GPU draws only when a frame is due.</p>
+        </div>
+        <div class="card">
+          <h3>Video-First OpenGL Pipeline</h3>
+          <p>Content-agnostic hardware-decoded video rendering with real-time GPU fragment shaders, dynamic parallax, ambient backdrops, and kinetic touch physics—zero slideshow bloat.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="verify">
+      <h2>Official Undead Wallpaper APK</h2>
+      <p class="section-lead">Official builds come <strong>only</strong> from <a href="https://play.google.com/store/apps/details?id=org.maocide.undeadwallpaper" rel="noopener">Google Play</a> and <a href="https://github.com/maocide/UndeadWallpaper/releases/latest/" rel="noopener">GitHub Releases</a>. Mirrors and re-uploads are unofficial: check the signing certificate before sideloading.</p>
+      <div class="cta-row" style="justify-content:flex-start;">
+        <a class="btn primary" href="apk.html">Download &amp; verify the APK</a>
+      </div>
+    </section>
+
+    <section id="dispatches" style="border-top:none; padding-top:8px;">
+      <a class="dispatch-banner" href="https://github.com/maocide/UndeadWallpaper/blob/master/CHANGELOG.md" rel="noopener" aria-label="News From Beyond the Grave — Read the full Undead Wallpaper release dispatches">
+        <img src="media/changelog_banner.png" alt="News From Beyond the Grave — Changelog dispatch header" loading="lazy">
+        <span class="dispatch-caption">NEWS FROM BEYOND THE GRAVE &mdash; READ RELEASE DISPATCHES &rarr;</span>
+      </a>
+      <div class="dispatch-links">
+        <a href="https://github.com/maocide/UndeadWallpaper/blob/master/CHANGELOG.md" rel="noopener">Changelog</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="https://github.com/maocide/UndeadWallpaper/blob/master/FAQ.md" rel="noopener">FAQ</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="https://github.com/maocide/UndeadWallpaper/blob/master/DIY_MERCH.md" rel="noopener">DIY Merch (0.00 FOS$)</a>
+        <span aria-hidden="true">&middot;</span>
+        <a href="lab.html">About the Lab &rarr;</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span>UndeadWallpaper &copy; maocide &middot; Licensed under <a href="https://github.com/maocide/UndeadWallpaper/blob/master/LICENSE" rel="noopener">GNU GPLv3</a>. Supplied as-is.</span>
+      <span>Zero cookies &middot; Zero trackers &middot; Zero third-party scripts.</span>
+    </div>
+  </footer>
+
+  <script>
+    // Pause offscreen demo videos automatically to keep CPU/battery idle.
+    if ("IntersectionObserver" in window) {
+      const obs = new IntersectionObserver((entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) e.target.play().catch(() => {});
+          else e.target.pause();
+        }
+      }, { threshold: 0.25 });
+      document.querySelectorAll("video[data-autoplay]").forEach((v) => obs.observe(v));
+    }
+
+    // Zero-tracker click-to-play YouTube facade (loads youtube-nocookie iframe only on click).
+    document.querySelectorAll(".hero-video[data-yt]").forEach((box) => {
+      const btn = box.querySelector(".hero-video-btn");
+      if (!btn) return;
+      btn.addEventListener("click", () => {
+        const id = box.getAttribute("data-yt");
+        const iframe = document.createElement("iframe");
+        iframe.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+        iframe.title = "Undead Wallpaper Demo";
+        iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+        iframe.allowFullscreen = true;
+        iframe.referrerPolicy = "strict-origin-when-cross-origin";
+        box.classList.add("is-playing");
+        box.replaceChildren(iframe);
+      }, { once: true });
+    });
+  </script>
+</body>
+</html>

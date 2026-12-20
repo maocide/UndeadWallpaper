@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>maocide's Lab — Projects &amp; Pirate Radio | Undead Wallpaper</title>
+  <meta name="description" content="Independent Linux, Android, OpenGL ES, and Rust software built at maocide's Lab: UndeadWallpaper, ImgCrunch, Backlog Reaper, Bruce Wheels, and Havoc.">
+  <link rel="canonical" href="https://maocide.github.io/UndeadWallpaper/lab.html">
+  <link rel="icon" type="image/png" href="media/mascot.png">
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./">
+        <img src="media/mascot.png" alt="UndeadWallpaper mascot" width="30" height="30">
+        <span>UNDEAD WALLPAPER</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="./#showcase">Showcase</a>
+        <a href="./#benchmarks">Benchmarks</a>
+        <a href="./#architecture">Design</a>
+        <a href="apk.html">Official APK</a>
+        <a class="active" href="lab.html">The Lab</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section style="border-top:none;">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:24px; flex-wrap:wrap; margin-bottom:24px;">
+        <div style="display:flex; align-items:center; gap:18px; flex-wrap:wrap; min-width:260px;">
+          <img src="media/profile.png" alt="maocide hand-drawn developer persona" width="76" height="76" style="border-radius:50%; border:2px solid var(--mint);">
+          <div>
+            <h1 style="margin:0 0 4px;">Welcome to the Lab</h1>
+            <p class="subline" style="margin:0;">"You can't kill what's already dead." &middot; Started on an Amiga, moved to PC by mistake.</p>
+          </div>
+        </div>
+        <a href="https://open.spotify.com/user/maocide" rel="noopener" aria-label="MusicImp Pirate Radio — Live Spotify scrobbler" style="display:block; max-width:480px; width:100%;">
+          <img src="https://musicimp-beacon.mi-profile.workers.dev/beacon.svg" alt="MusicImp — Live Sonic Aggression" loading="lazy" style="width:100%; height:auto; border-radius:12px; display:block;">
+        </a>
+      </div>
+
+      <p class="section-lead">Software written during late hours on Linux and Android—utilities and engines that do what they say on the tin. No corporate bloat, no telemetry, no performative roadmaps. Built for personal use first and shared when they work.</p>
+
+      <div class="grid-2">
+        <article class="card">
+          <span class="pill mint">[ANDROID // OPENGL ES 2.0]</span>
+          <h3 style="margin-top:10px;"><a href="https://github.com/maocide/UndeadWallpaper" rel="noopener">UndeadWallpaper</a></h3>
+          <a href="https://github.com/maocide/UndeadWallpaper" rel="noopener" style="display:block; margin:10px 0 12px;">
+            <img src="media/banner.webp" alt="UndeadWallpaper banner" loading="lazy" style="width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:10px; display:block;">
+          </a>
+          <p>Hardware-decoded ExoPlayer + OpenGL ES 2.0 video live wallpaper engine with VSYNC-aligned frame pacing, GPU color grading, ambient backdrops, and zero network permissions.</p>
+        </article>
+
+        <article class="card">
+          <span class="pill violet">[RUST + FLUTTER // FORENSICS]</span>
+          <h3 style="margin-top:10px;"><a href="https://github.com/maocide/imgcrunch" rel="noopener">ImgCrunch</a></h3>
+          <a href="https://github.com/maocide/imgcrunch" rel="noopener" style="display:block; margin:10px 0 12px;">
+            <img src="https://raw.githubusercontent.com/maocide/imgcrunch/main/assets/hero_demo.webp" alt="ImgCrunch live forensic demo" loading="lazy" style="width:100%; aspect-ratio:16/9; object-fit:contain; background:#07090d; border-radius:10px; display:block;">
+          </a>
+          <p>Hybrid Rust &amp; Flutter forensic image viewer and Error Level Analysis (ELA) engine—low-level differential math in Rust, desktop UI in Dart/Flutter.</p>
+        </article>
+
+        <article class="card">
+          <span class="pill violet">[PYTHON + FLET // LOCAL AI &amp; MCP]</span>
+          <h3 style="margin-top:10px;"><a href="https://github.com/maocide/BacklogReaper" rel="noopener">Backlog Reaper</a></h3>
+          <a href="https://github.com/maocide/BacklogReaper" rel="noopener" style="display:block; margin:10px 0 12px;">
+            <img src="https://raw.githubusercontent.com/maocide/BacklogReaper/master/docs/videos/hero_loop.webp" alt="Backlog Reaper live demo" loading="lazy" style="width:100%; aspect-ratio:16/9; object-fit:contain; background:#07090d; border-radius:10px; display:block;">
+          </a>
+          <p>Cross-platform desktop agent (Linux &amp; Windows) built in Python and Flet with a Reason-and-Act (ReAct) loop, local SQLite WAL + vector embeddings, SillyTavern character cards, and a headless MCP server to audit and roast digital game hoarding.</p>
+        </article>
+
+        <article class="card">
+          <span class="pill">[ARCHIVE // 2008 &ndash; 2018]</span>
+          <h3 style="margin-top:10px;"><a href="https://github.com/maocide/havoc" rel="noopener">Havoc (2008)</a> &amp; Bruce Wheels</h3>
+          <a href="https://github.com/maocide/havoc" rel="noopener" style="display:block; margin:10px 0 12px;">
+            <img src="https://raw.githubusercontent.com/maocide/havoc/main/screenshots/hero_loop.webp" alt="Havoc 2008 gameplay loop" loading="lazy" style="width:100%; aspect-ratio:16/9; object-fit:contain; background:#07090d; border-radius:10px; display:block;">
+          </a>
+          <p><strong>Bruce Wheels:</strong> an Android arcade game on a hand-built OpenGL ES 2.0 engine in Java with zero per-frame allocations. Spin the phone like a hamster wheel to bounce Bruce around his wheel. Reviewed by IGN Italia (<em>Touch Me #86</em>, December 2014) with an <strong>8.8</strong>, the week's top score: &ldquo;controlli precisi, grafica e confezione perfettamente curati&rdquo;. No longer published.</p>
+          <p style="margin-top:8px;"><strong><a href="https://github.com/maocide/havoc" rel="noopener">Havoc (2008)</a>:</strong> 2D space game in Python 2.5, with the game logic hand-written on top of Pygame.</p>
+          <p style="margin-top:12px; font-family:var(--mono); font-size:0.86rem;">
+            <a href="https://www.youtube.com/watch?v=2CQ26WdE2Kk" rel="noopener">Bruce Wheels gameplay &rarr;</a>
+            &nbsp;&middot;&nbsp;
+            <a href="https://it.ign.com/touch-me/91314/touch-me-86-i-giochi-per-smartphone-e-tablet-della-settimana" rel="noopener">IGN Italia review &rarr;</a>
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span><a href="./">&larr; Back to UndeadWallpaper</a></span>
+      <span><a href="https://github.com/maocide" rel="noopener">github.com/maocide</a></span>
+    </div>
+  </footer>
+</body>
+</html>
