@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Undead Wallpaper FAQ — Troubleshooting &amp; OEM Survival Guide</title>
+  <meta name="description" content="Troubleshooting and FAQ for Undead Wallpaper on Android: battery optimization fixes, Xiaomi/HyperOS lock screen setup, Samsung status bar colors, Undead Affects, GIFs vs MP4 hardware decoding, silent-by-design audio architecture, and official APK verification.">
+  <link rel="canonical" href="https://maocide.github.io/UndeadWallpaper/faq.html">
+  <link rel="icon" type="image/png" sizes="192x192" href="media/mascot.png">
+  <link rel="apple-touch-icon" href="media/mascot.png">
+  <meta property="og:site_name" content="Undead Wallpaper">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Undead Wallpaper FAQ — Troubleshooting &amp; OEM Survival Guide">
+  <meta property="og:description" content="Fixes for OEM battery limits, Xiaomi lock screens, Samsung status bar icons, touch physics, and hardware-decoded video playback.">
+  <meta property="og:url" content="https://maocide.github.io/UndeadWallpaper/faq.html">
+  <meta property="og:image" content="https://maocide.github.io/UndeadWallpaper/media/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="style.css?v=3">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "My wallpaper freezes, stops playing, or reverts to a static background. Why?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Aggressive OEM battery optimizations silently kill the background WallpaperService. Tap Fix on the built-in Allow Background Performance card, open the app's battery settings, and explicitly select Unrestricted (or Don't Optimize)."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I set a different video for the Lock Screen and the Home Screen?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Android's native WallpaperService API does not let an app programmatically target or query whether a running service is bound to Home or Lock, and running two concurrent hardware video playlists in one process collides over MediaCodec decoders. Undead Wallpaper stays focused on one deterministic, decoder-safe pipeline."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do Undead Affects work, and why don't they trigger on some phones?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Undead Affects uses VSYNC Choreographer spring physics projected through OpenGL matrix transforms with synchronized haptics and zero decoder overhead. Touch reactions require your launcher to forward touch events to the wallpaper layer; standard Android, Nova, Niagara, and Smart Launcher do, while some proprietary OEM launchers swallow touches."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "On Xiaomi, POCO, or Redmi phones, why does the video apply only to Home Screen and not Lock Screen?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "MIUI and HyperOS block third-party live wallpapers on the lock screen by default. Open the stock Themes app, apply any built-in Live Wallpaper to both Home and Lock screens, then open Undead Wallpaper and apply your video."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why do my status bar icons turn dark or gray instead of matching the wallpaper colors?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Undead Wallpaper sends extracted Material You colors and contrast hints to Android. On Pixels and standard Android this works directly; newer Samsung One UI builds (8.5+) ignore standard hints and scan the screen on their own."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why does Undead Wallpaper copy videos into internal storage instead of linking folders?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "By design, for instant wakeups, zero broken playlists, and strict privacy. Reading directly from scoped internal app storage avoids Android Storage Access Framework (SAF) DocumentFile binder overhead and prevents broken playlists when you move or delete files from Downloads or Gallery. Persistent SAF folder URI grants are capped and frequently invalidated by OEM cleaners or reboots, whereas private app storage stays fast, self-contained, and requires zero broad gallery permissions like READ_MEDIA_VIDEO."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why doesn't Undead Wallpaper support GIFs or image sequences?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "GIFs are uncompressed image sequences that force continuous CPU software decoding and cause silent battery drain. Real video files (.mp4, .mkv) run on dedicated hardware MediaCodec silicon with minimal power overhead. Convert GIFs to MP4 first."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why doesn't Undead Wallpaper play video audio?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Live wallpapers on Android are silent by design. Undead Wallpaper disables the audio track at the player level so no audio decoder, AudioFlinger mixer wakeup, or speaker/Bluetooth A2DP draw ever runs. Playing wallpaper audio without AudioFocus blasts over music, calls, and PiP videos; requesting AudioFocus from a background WallpaperService interrupts other media (and Android 15+ blocks background focus requests without a foreground media notification); and passively ducking adds fragile race conditions and extra permissions like READ_PHONE_STATE."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Why does my app drawer blur a static image of Zombillie instead of my video?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Some OEM launchers avoid real-time GPU blur over live video and instead blur the static fallback thumbnail baked into the APK manifest. Switching to a launcher that supports live blur (such as Nova or Smart Launcher) resolves it."
+        }
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="./">
+        <img src="media/mascot.png" alt="Undead Wallpaper mascot" width="30" height="30">
+        <span>UNDEAD WALLPAPER</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="./#showcase">Showcase</a>
+        <a href="./#benchmarks">Benchmarks</a>
+        <a href="./#architecture">Design</a>
+        <a class="active" href="faq.html">FAQ</a>
+        <a href="apk.html">Official APK</a>
+        <a href="lab.html">The Lab</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section style="border-top:none;">
+      <h1>The Horde's Survival Guide: FAQ</h1>
+      <p class="section-lead">Answers to OEM battery limits, lock-screen quirks, hardware video decoding, and launcher behavior in Undead Wallpaper.</p>
+      <div class="pill-row" style="justify-content:flex-start; margin-bottom:0;">
+        <a class="pill mint" href="#battery">Battery &amp; Freezes</a>
+        <a class="pill" href="#lock-screen">Lock vs. Home</a>
+        <a class="pill violet" href="#affects">Undead Affects</a>
+        <a class="pill" href="#xiaomi">Xiaomi / HyperOS</a>
+        <a class="pill" href="#status-bar">Status Bar Colors</a>
+        <a class="pill" href="#picker">File Picker</a>
+        <a class="pill" href="#storage">Local Storage</a>
+        <a class="pill violet" href="#gifs">GIFs vs. MP4</a>
+        <a class="pill" href="#audio">Silent by Design</a>
+        <a class="pill" href="#drawer-blur">App Drawer Blur</a>
+      </div>
+    </section>
+
+    <section id="questions" style="border-top:none; padding-top:8px;">
+      <div class="showcase-cards">
+        <article class="card" id="battery">
+          <h3>My wallpaper freezes, stops playing, or reverts to a static background. Why?</h3>
+          <p>Your phone's OS is acting like a ruthless zombie hunter. Aggressive battery optimizations silently kill the background <code>WallpaperService</code>.</p>
+          <p style="margin-top:10px;"><strong>The Fix:</strong> Tap <strong>Fix</strong> on the built-in <em>Allow Background Performance</em> card to jump into settings. Do <em>not</em> just flip the main background toggle—open the app's battery settings and explicitly select <strong>Unrestricted</strong> (or <em>Don't Optimize</em>). Once untethered, the warning card disappears.</p>
+        </article>
+
+        <article class="card" id="lock-screen">
+          <h3>Can I set a different video for the Lock Screen and the Home Screen?</h3>
+          <p><strong>No.</strong> Android's native Live Wallpaper API has a fundamental disconnect: while the system picker lets you manually assign services to Home or Lock, an app cannot programmatically target a specific screen or even query which screen a running <code>WallpaperService</code> is bound to (a gap that remains unfixed through Android 17).</p>
+          <p style="margin-top:10px;"><strong>Why dual-service workarounds fail:</strong> Supporting both from one package requires hardcoding two duplicate <code>WallpaperService</code> stubs, alternating bindings blindly, and colliding over hardware <code>MediaCodec</code> decoders inside one VM—causing frame freezes and decoder starvation whenever the OS switches between Lock and Home. Until Android exposes a unified multi-target API, Undead Wallpaper stays focused on one deterministic, decoder-safe pipeline.</p>
+        </article>
+
+        <article class="card" id="affects">
+          <h3>How do Undead Affects work? Why don't they trigger on some phones?</h3>
+          <p>Undead Affects is a kinetic physics engine driven by real-time spring math and VSYNC <code>Choreographer</code> interpolation. Reactions (Shake, Hop, Bounce) are projected through OpenGL matrix transforms at your display's native refresh rate—with synchronized haptics and zero video decoder overhead.</p>
+          <p style="margin-top:10px;"><strong>Launcher touch limitations:</strong> Live wallpapers only react to taps when your desktop launcher forwards window touch events to the wallpaper layer. Standard Android, Nova, Niagara, and Smart Launcher forward touches cleanly; certain proprietary OEM launchers (some MIUI/HyperOS, EMUI, or XOS builds) swallow all desktop touches before they reach any live wallpaper.</p>
+        </article>
+
+        <article class="card" id="xiaomi">
+          <h3>I have a Xiaomi / POCO / Redmi phone. The video applies to Home Screen, but Lock Screen stays static.</h3>
+          <p>Xiaomi's MIUI and HyperOS block third-party live wallpapers on the lock screen by default. To bypass it:</p>
+          <ol class="subline" style="margin:10px 0 0; padding-left:20px; font-family:var(--sans); font-size:0.94rem;">
+            <li>Open your phone's default <strong>Themes</strong> app.</li>
+            <li>Apply any stock <strong>Live Wallpaper</strong> to <strong>both</strong> Home and Lock screens.</li>
+            <li>Open Undead Wallpaper and apply your video—the OS will now let it override both screens.</li>
+          </ol>
+        </article>
+
+        <article class="card" id="status-bar">
+          <h3>Why do my status bar icons turn dark or gray instead of matching the wallpaper colors?</h3>
+          <p>Undead Wallpaper extracts Material You colors (synced with your live color grading) and sends contrast hints directly to Android. If icons still look wrong, the OS is ignoring those hints.</p>
+          <p style="margin-top:10px;"><strong>Samsung users:</strong> One UI 8.5+ ignores standard Android wallpaper color hints and forcefully scans the screen to guess icon contrast on its own. It works natively on Pixels, vanilla Android, and older One UI builds.</p>
+        </article>
+
+        <article class="card" id="picker">
+          <h3>The file picker doesn't show video thumbnails, or the picker is missing entirely!</h3>
+          <p>Undead Wallpaper strictly uses Android's native system file picker to guarantee privacy and zero broad storage permissions.</p>
+          <ul class="subline" style="margin:10px 0 0; padding-left:20px; font-family:var(--sans); font-size:0.94rem;">
+            <li>Missing thumbnails (grey icons) mean your custom ROM stripped the system media indexer.</li>
+            <li>A crashing or missing picker means core Android document components are missing—install <strong>Files by Google</strong> from Play Store or verify your GApps package.</li>
+          </ul>
+        </article>
+
+        <article class="card" id="storage">
+          <h3>Why does Undead Wallpaper copy videos into internal storage instead of linking folders?</h3>
+          <p>By design&mdash;for instant wakeups, zero broken playlists, and strict privacy. Once a clip is imported, you can safely move or delete the original file from your Downloads or Gallery without breaking your wallpaper.</p>
+          <p style="margin-top:10px;"><strong>Fast, reliable playback:</strong> Reading directly from scoped internal app storage avoids Android's Storage Access Framework (SAF) <code>DocumentFile</code> binder overhead, keeping screen-on wake times minimal and preventing stale playlist entries or black screens when files are renamed or cleaned up.</p>
+          <p style="margin-top:10px;"><strong>SAF folder grants are fragile:</strong> Persistent folder URI permissions (<code>ACTION_OPEN_DOCUMENT_TREE</code>) are capped by Android, silently invalidated across OEM cleaners or reboots, and don't play reliably with a background <code>WallpaperService</code>. Keeping clips self-contained inside private app storage avoids all of that&mdash;and requires zero broad gallery/storage permissions (<code>READ_MEDIA_VIDEO</code>).</p>
+        </article>
+
+        <article class="card" id="gifs">
+          <h3>Why doesn't the app support GIFs or other image sequences?</h3>
+          <p>Because a GIF is not a real video—it's an image sequence. Playing a GIF forces your CPU to continuously software-decode and redraw frames, causing silent battery drain.</p>
+          <p style="margin-top:10px;"><strong>The video advantage:</strong> Real video containers (<code>.mp4</code>, <code>.mkv</code>) run on dedicated hardware <code>MediaCodec</code> silicon built to decode frames at minimal power. Convert your GIF to an <code>.mp4</code> clip first.</p>
+        </article>
+
+        <article class="card" id="audio">
+          <h3>Why doesn't Undead Wallpaper play video audio?</h3>
+          <p>Live wallpapers on Android are silent by design. Undead Wallpaper disables the audio track at the player level rather than fighting Android's audio pipeline.</p>
+          <p style="margin-top:10px;"><strong>All-day battery discipline:</strong> Decoding audio continuously, keeping Android's <code>AudioFlinger</code> mixer and audio DSP awake, and driving the speaker amplifier (or an active Bluetooth A2DP link) compounds battery drain over a full day. Disabling the audio track guarantees no audio decoder or <code>AudioTrack</code> ever spins up.</p>
+          <p style="margin-top:10px;"><strong>No clean mixer behavior:</strong> Playing audio without <code>AudioFocus</code> blasts over music, podcasts, calls, and PiP videos; requesting <code>AudioFocus</code> from a background <code>WallpaperService</code> interrupts other media (and Android 15+ blocks background focus requests without a foreground media notification); and passively ducking around calls or lock-screen wakeups adds fragile race conditions and extra permissions like <code>READ_PHONE_STATE</code>.</p>
+        </article>
+
+        <article class="card" id="drawer-blur">
+          <h3>When I open my app drawer, the background blurs a static image of Zombillie instead of my video. Why?</h3>
+          <p>Some OEM launchers (such as Infinix XOS or certain Xiaomi builds) avoid real-time GPU blur over live video to save power. Instead, they ask Android for the app's hardcoded static manifest thumbnail—our mascot, Zombillie—and blur that image.</p>
+          <p style="margin-top:10px;"><strong>The Fix:</strong> Android requires that fallback thumbnail to be baked into the APK at build time, so no third-party app can swap it dynamically. Use a launcher with true live-wallpaper blur (like <strong>Nova</strong> or <strong>Smart Launcher</strong>) or embrace your new zombie app-drawer companion.</p>
+        </article>
+      </div>
+
+      <div class="cta-row" style="justify-content:flex-start; margin-top:24px;">
+        <a class="btn primary" href="apk.html">Official APK &amp; Verification</a>
+        <a class="btn" href="https://github.com/maocide/UndeadWallpaper/blob/master/BENCHMARKS.md" rel="noopener">Lab Methodology</a>
+        <a class="btn" href="./">&larr; Back to Undead Wallpaper</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span>Undead Wallpaper &copy; maocide &middot; Licensed under <a href="https://github.com/maocide/UndeadWallpaper/blob/master/LICENSE" rel="noopener">GNU GPLv3</a>. Supplied as-is.</span>
+      <span>Zero cookies &middot; Zero trackers &middot; Zero third-party scripts.</span>
+    </div>
+  </footer>
+</body>
+</html>

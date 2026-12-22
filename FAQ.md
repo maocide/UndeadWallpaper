@@ -41,6 +41,13 @@
 * If thumbnails are missing (grey icons), your specific custom ROM likely stripped out the system media indexer.
 * If the file picker crashes or is completely missing, your custom ROM is missing core Android components. Try installing the official **Files by Google** app from the Play Store, or ensure you have properly flashed GApps.
 
+**Q: Why does Undead Wallpaper copy videos into internal storage instead of linking folders?**
+
+**A:** By design—for instant wakeups, zero broken playlists, and strict privacy. Once a clip is imported, you can safely move or delete the original file from your Downloads or Gallery without breaking your wallpaper.
+
+* **Fast, Reliable Playback:** Reading directly from scoped internal app storage avoids Android's Storage Access Framework (SAF) `DocumentFile` binder overhead, keeping screen-on wake times minimal and preventing stale playlist entries or black screens when files are renamed or cleaned up.
+* **SAF Folder Grants Are Fragile:** Persistent folder URI permissions (`ACTION_OPEN_DOCUMENT_TREE`) are capped by Android, silently invalidated across OEM cleaners or reboots, and don't play reliably with a background `WallpaperService`. Keeping clips self-contained inside private app storage avoids all of that—and requires zero broad gallery/storage permissions (`READ_MEDIA_VIDEO`).
+
 **Q: Why doesn't the app support GIFs or other image sequences?**
 
 **A:** Because a GIF is not really a video... it is an image sequence.
@@ -48,6 +55,13 @@
 * **The Battery Killer:** Playing a GIF forces your phone's CPU to manually decode and draw every single frame continuously. Apps that allow this cause massive, silent battery drain.
 * **The Video Advantage:** Actual video files (`.mp4`, `.mkv`) use native hardware acceleration. Your phone has a dedicated silicon chip just for decoding video, which is incredibly efficient and uses almost zero extra battery (built to lurk on your home screen and draw power like a PNG!).
 * **The Fix:** Convert the GIF into an `.mp4` clip first.
+
+**Q: Why doesn't Undead Wallpaper play video audio?**
+
+**A:** Live wallpapers on Android are silent by design. Undead Wallpaper disables the audio track at the player level rather than fighting Android's audio pipeline:
+
+* **All-Day Battery Discipline:** Decoding audio continuously, keeping Android's `AudioFlinger` mixer and audio DSP awake, and driving the speaker amplifier (or an active Bluetooth A2DP link) compounds battery drain over a full day. Disabling the audio track guarantees no audio decoder or `AudioTrack` ever spins up.
+* **No Clean Mixer Behavior:** Playing audio without `AudioFocus` blasts over music, podcasts, calls, and PiP videos; requesting `AudioFocus` from a background `WallpaperService` interrupts other media (and Android 15+ blocks background focus requests without a foreground media notification); and passively ducking around calls or lock-screen wakeups adds fragile race conditions and extra permissions like `READ_PHONE_STATE`.
 
 **Q: When I open my app drawer, the background blurs a static image of Zombillie instead of my video. Why?**
 
