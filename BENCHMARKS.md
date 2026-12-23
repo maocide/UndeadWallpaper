@@ -115,9 +115,9 @@ adb logcat -d | grep -i "timeRecords is at its maximum size"
 ```
 
 **Cadence Definition (`on cadence`):**
-For a video of frame rate $f$ on a panel refreshing at $R$ Hz, the only mathematically valid present-to-present intervals are $\lfloor R/f \rfloor$ and $\lceil R/f \rceil$ refresh periods ($\pm 1\text{ ms}$ histogram bins).
-* **`60 Hz` example (Pixel 4a, `clip_avc_1080p48.mp4`, `48 fps` on `60 Hz`):** $R/f = 1.25$ refreshes (`16.667 ms` period) → valid bins are $1$ refresh (`16–17 ms`) and $2$ refreshes (`33–34 ms`), ideal `75% / 25%` split.
-* **`120 Hz` VRR example (Pixel 10 Pro, `clip_avc_1080p48.mp4`, `48 fps` on `120 Hz` VRR):** `SetFrameRate(48.0, FIXED_SOURCE, ONLY_IF_SEAMLESS)` registers `48.0` while the panel stays at `120 Hz` (`8.333 ms` period). $R/f = 120 / 48 = 2.5$ refreshes → valid bins are $\lfloor 2.5 \rfloor = 2$ refreshes (`16.7 ms`) and $\lceil 2.5 \rceil = 3$ refreshes (`25.0 ms`), ideal `50% / 50%` alternation. Observed with `eglPresentationTimeANDROID`: `5,114 / 5,143` (`98.8%` on-cadence), cutting `1`-refresh (`8.3 ms`) back-to-back judder from `22%` down to `≤ 1.2%`.
+For a video of frame rate `f` on a panel refreshing at `R` Hz, the only mathematically valid present-to-present intervals are `floor(R / f)` and `ceil(R / f)` refresh periods (`±1 ms` histogram bins).
+* **`60 Hz` example (Pixel 4a, `clip_avc_1080p48.mp4`, `48 fps` on `60 Hz`):** `R / f = 1.25` refreshes (`16.667 ms` period) → valid bins are `1` refresh (`16–17 ms`) and `2` refreshes (`33–34 ms`), ideal `75% / 25%` split.
+* **`120 Hz` VRR example (Pixel 10 Pro, `clip_avc_1080p48.mp4`, `48 fps` on `120 Hz` VRR):** `SetFrameRate(48.0, FIXED_SOURCE, ONLY_IF_SEAMLESS)` registers `48.0` while the panel stays at `120 Hz` (`8.333 ms` period). `R / f = 120 / 48 = 2.5` refreshes → valid bins are `floor(2.5) = 2` refreshes (`16.7 ms`) and `ceil(2.5) = 3` refreshes (`25.0 ms`), ideal `50% / 50%` alternation. Observed with `eglPresentationTimeANDROID`: `5,114 / 5,143` (`98.8%` on-cadence), cutting `1`-refresh (`8.3 ms`) back-to-back judder from `22%` down to `≤ 1.2%`.
 
 ### C. Content-Level Frame Pacing (Catching Duplicate-Frame Spam)
 
@@ -135,13 +135,13 @@ ffmpeg -hide_banner -ss 1 -to 20 -i pace_capture.mp4 \
   | grep -oE 'pts_time:[0-9.]+'
 ```
 
-Convert consecutive `pts_time` deltas into `60 Hz` refresh units ($\Delta t \times 60$, rounded to the nearest integer refresh):
+Convert consecutive `pts_time` deltas into `60 Hz` refresh units (`Δt × 60`, rounded to the nearest integer refresh):
 
 | Metric | Formula / Ideal for `48 fps` on `60 Hz` (`19 s` = `912` frames) |
 | :--- | :--- |
 | **Picture changes / sec** | `count(unique frames) / 19.0` → Ideal: **`48.0 / s`** |
 | **1-refresh / 2-refresh split** | Share of `1`-refresh (`16.7 ms`) vs. `2`-refresh (`33.3 ms`) gaps → Ideal: **`0.75 / 0.25`** (3:1 pulldown) |
-| **Freezes** | Count of gaps $\ge 3$ refreshes ($\ge 50\text{ ms}$ stuck frame) → Ideal: **`0`** |
+| **Freezes** | Count of gaps `≥ 3` refreshes (`≥ 50 ms` stuck frame) → Ideal: **`0`** |
 | **Judder** | Count of back-to-back `2`-refresh gaps (two `33.3 ms` holds in a row) → Ideal: **`0`** |
 | **Drops** | `round(48 × 19) − count(unique frames)` → Ideal: **`0`** |
 
@@ -208,7 +208,9 @@ Inspect the `.pftrace` in [ui.perfetto.dev](https://ui.perfetto.dev) (or parse t
 **Formula for the `< 0.5%` Total Phone Power Figure (Pixel 10 Pro, `1080p48`, brightness `128`):**
 * **Full engine compute cost (`B − A` above static wallpaper):** `+110 mW` on compute rails (`CPU + GPU + DDR`), with total phone draw during active playback at `~1,834 mW` (ODPM `Battery` meter).
 * **Marginal cost of VSYNC-aligned EGL timestamps (`eglPresentationTimeANDROID`):** Measured via interleaved `OLD` vs. `NEW` builds across two sessions: `Δcompute_mw = +2.9` to `+7.7 mW` (while the top-level `Battery` meter moved `−18` to `+10 mW`, within noise):
-  $$\frac{\Delta\text{compute\_mw}}{\text{total\_battery\_mw}} = \frac{2.9\text{–}7.7\text{ mW}}{1,834\text{ mW}} \approx 0.16\%\text{–}0.42\% \quad (< 0.5\%)$$
+  ```
+  Δcompute_mw / total_battery_mw = (2.9–7.7 mW) / 1,834 mW ≈ 0.16%–0.42% (< 0.5%)
+  ```
 
 ---
 
