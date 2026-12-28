@@ -1,10 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.render
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.maocide.undeadwallpaper.model.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
 
 class RenderGeometryCalculatorTest {

@@ -27,6 +27,29 @@ Engineers are no longer shipping modifications. We are logging physiological ano
 
 ---
 
+## ☣️ DISPATCH 06: THE CHAMELEON MUTATION
+**Mutation Index:** `v1.5.3` // `Build 94 (ARCANUM_XV)`  
+**Observation Date:** December 2026  
+**Threat Assessment:** CHROMATIC ADAPTATION // THREAD-SYNCED HOST HANDOFF // OUTSKIRTS FLORA ANOMALY
+
+The specimen no longer pauses between hosts to shed its skin. From one frame to the next, geometry, framing, color temperature, and spectrum mutate instantaneously across the glass—lighter on the GPU, faster across transitions, and leaner on battery.
+
+### Anomaly 01: Timestamp-Synced Molting (GL & ExoPlayer Thread Sync)
+* **Thread-Synced Playlist Transitions:** The OpenGL render thread and ExoPlayer decoder thread now synchronize directly on frame timestamps across clip boundaries. Switching between videos with different zoom, offset, or color grading happens cleanly on the exact frame with faster handoffs and lower CPU/battery load.
+* **Verified Lab Delta (`v1.5.1` → `v1.5.3`, Pixel 3a A/B):** Across a mixed-settings 48 fps playlist (default / zoom `1.2` / offset X / brightness `1.2`), app CPU cost dropped from **`13.94 ms` → `12.15 ms` per frame**, longest frame interval fell from **`450–500 ms` → `33 ms`** (`48.0 fps` locked), while warm single-clip steady-state CPU stayed flat (**`0.0 pt`** delta).
+
+### Anomaly 02: Chromatic Camouflage (CPU Color Matrix + Temperature, Tint & Hue)
+* **Lower GPU Load:** Shifted per-pixel Rec. 709 color math out of the fragment shader into a single CPU-precomputed `mat3 + vec3` matrix updated only when settings change—reducing per-pixel GPU work and power consumption.
+* **Three New Color Controls:** The unified matrix unlocks **Temperature** (Cool ↔ Warm), **Tint** (Green ↔ Magenta), and **Hue Rotation** (`-180°` to `+180°`, neutral-gray invariant) at zero extra GPU cost per pixel.
+
+### Anomaly 03: Interface Polish & Leaner Payload
+* **Playlist & Settings UX:** Remembered last open tab in the Video Settings sheet, two-line playlist filenames for readability, and a scrolling marquee on the active playing track.
+* **Trimmed Payload:** Removed unused dependencies to shrink the release APK from **`7.06 MB` → `6.52 MB`**.
+
+> **Field Note (City Outskirts):** Routine perimeter sweeps around the outskirts logged an unexpected ecological shift—changes in the local flora, with dense mycelium networks spreading well beyond normal bounds. Further sampling is pending to determine whether the pathogen has jumped kingdoms.
+
+---
+
 ## ☣️ DISPATCH 05: THE SMOOTH CRIMINAL OUTBREAK
 **Mutation Index:** `v1.5.1` // `Build 90 (ARCANUM_XIV)`  
 **Observation Date:** December 2026  

@@ -38,7 +38,7 @@ It spends its un-life down in Android's lowest, darkest and most forgotten subst
 * **Undead Affects (Physics Engine):** High-performance kinetic simulation running directly on the launcher glass. Tapping the surface triggers physical reactions (Shake, Hop, Bounce) calibrated by the Affliction intensity modifier and backed by synchronized Force Feedback haptics—driven by vsync Choreographer interpolation and hardware-projected via OpenGL matrix transforms with zero decoder stalls.
 
 **The Guts**
-* **Custom Graphics Pipeline:** Dedicated OpenGL + ExoPlayer backend. Hardware-accelerated transforms, positioning, and gapless loop transitions. Dedicated GPU fragment shaders compute luminance, contrast, and saturation in real time across both live wallpaper and in-app viewports.
+* **Custom Graphics Pipeline:** Dedicated OpenGL + ExoPlayer backend. Hardware-accelerated transforms, positioning, and frame-exact gapless transitions across mixed-settings playlists. Unified Rec. 709 GPU fragment shaders compute brightness, contrast, saturation, temperature, tint, and hue rotation in real time across both live wallpaper and in-app viewports.
 * **VSYNC-Aligned Frame Pacing:** Animations and parallax run at native display refresh-rate pacing via Choreographer, while video playback communicates surface frame-rate votes directly to Android and forwards ExoPlayer presentation timestamps to the OpenGL layer. Every video frame lands on its exact refresh rhythm with zero skips, while eliminating wasted redraws when no new frame is due—always the frames you need to see or feel, no more, no less.
 * **Agnostic Ingestion:** The engine is content-agnostic, not limited to sketchy anime loops. It renders the media you provide—from recorded drone footage to family pet videos to fully licensed anime loops. All file types are treated equally by the renderer.
 * **Isolated Local Storage:** File I/O executes asynchronously via scoped isolated storage.
@@ -69,9 +69,10 @@ In controlled laboratory tests conducted on real retail phones (unplugged, stead
 
 *†Measured head-to-head on the same locked quarantine Pixel 4a (SD 730G, Android 13, default battery optimization settings), same 1080p48 test clip, same ExoPlayer + OpenGL ES stack, against an un-tuned top-ranking Play Store video wallpaper (left unnamed out of basic professional courtesy—if you want to verify, run your own frame-diff capture on a 48 fps clip).*
 
-**Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`):**
+**Multi-Device Solo Bench (Undead Wallpaper `v1.5.1`–`v1.5.3`):**
 * **120 Hz VRR Flagship *(Pixel 10 Pro, Android 17)*:** VSYNC-aligned EGL timestamps cut frame judder from `22%` down to **`≤ 1.2%`** (`98.8%` on-cadence) for `< 0.5%` extra phone power.
 * **Budget Silicon Floor *(Pixel 3a XL, SD 670, Android 12)*:** **`~52%` of 1 core** (`~10.9 ms/frame`), `~157 MB` PSS, and **`0` leaked threads** after 40× picker churn.
+* **Mixed-Settings Playlist Transitions *(`v1.5.3` vs. `v1.5.1`, Pixel 3a, 1080p48)*:** GL + ExoPlayer timestamp sync cuts longest transition interval from **`450–500 ms` → `33 ms`** (`48.0 fps` locked) and lowers app CPU cost from **`13.94 ms` → `12.15 ms/frame`**, with **`0.0 pt`** warm single-clip steady-state CPU change.
 * **Off Means Off *(Screen-Off / Hidden)*:** **`0.9%` of 1 core** (`~0.11%` of an 8-core CPU, `0` decoder wakeups, 15-min soak)—just Android's idle service heartbeat. Hidden or locked means the engine sleeps. No silent battery vampire.
 
 **Full Reproducibility:** Exact `ffmpeg` test-clip generation, thermal/warmup gates, and stock `adb` / `SurfaceFlinger` / `perfetto` verification commands are published in **[BENCHMARKS.md](BENCHMARKS.md)**.
@@ -96,7 +97,7 @@ Certain Android ROMs aggressively terminate background decoders. The built-in Al
 
 | Preview |  Content | Specification & Origin | Status | Price |
 | :---: | :--- | :--- | :--- | :--- |
-| <img src="assets/merch_apk_thumb.png" width="150"> | **[UWU v1.5.1 (｡• ω •｡) UNDEAD WALLPAPER UNRESTRICTED](https://github.com/maocide/UndeadWallpaper/releases/latest/)** | Native engine APK. Fits on 5 High-Density 3.5" floppy disks (spanning archive, 1.44 MB each). **DLC NOT included**. | `[AVAILABLE]` | 0.00 FOS$ |
+| <img src="assets/merch_apk_thumb.png" width="150"> | **[UWU v1.5.3 (｡• ω •｡) UNDEAD WALLPAPER UNRESTRICTED](https://github.com/maocide/UndeadWallpaper/releases/latest/)** | Native engine APK (`6.52 MB`). Fits on 5 High-Density 3.5" floppy disks (spanning archive, 1.44 MB each). **DLC NOT included**. | `[AVAILABLE]` | 0.00 FOS$ |
 | <img src="assets/undead_unrestrict_shirt_thumb.png" width="150"> | **[UNDEAD // UNRESTRICT OFFICIAL T-SHIRT](DIY_MERCH.md)** | High-DPI PNG FOSS Apparel. 0.0 BLOAT. GPLv3 Silk-Screening deployment guide available. | `[DIY ONLY // PHYSICAL SEIZED]` | 0.00 FOS$ |
 | <img src="assets/sybil_dlc_thumb.png" width="150"> | **SYBIL WAIFU // DLC LIVE WALLPAPER** | Artisanal generative loop. Executed via handcrafted ComfyUI node pipeline and encoded natively via PixelChopper.<br>**Format Specs:** 1080p MP4.<br>**Lore:** Interactive oracle imported from **[BACKLOG REAPER](https://github.com/maocide/BacklogReaper)**.<br>**Notice:** Pending centralized platform age-verification clearance. | `[RESTRICTED // PENDING AGE CLASSIFICATION]` | 0.00 FOS$ |
 | <img src="assets/abby_dlc_thumb.gif" width="150"> | **QA TESTER ABBY // DLC LIVE WALLPAPER** | Artisanal generative loop. Executed via handcrafted ComfyUI node pipeline and encoded natively via PixelChopper.<br>**Format Specs:** 1080p MP4. Engine pre-optimized. | `[TBA // INTERNAL TEST TRACK ONLY]` | 0.00 FOS$ |

@@ -6,6 +6,8 @@
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
     android:background="@drawable/bg_main_gradient"
+    android:accessibilityDataSensitive="yes"
+    tools:targetApi="upside_down_cake"
     tools:context=".ui.MainActivity"
     >
 

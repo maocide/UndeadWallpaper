@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper
 
 import android.os.Environment
@@ -72,16 +75,23 @@ class PlaylistManagerTest {
         val playlistUris = playlistManager.getPlaylistUris()
         assertEquals(3, playlistUris.size)
 
-        // Chunk starting at v1 should include v1 and v2, but break at v3
-        val chunkV1 = playlistManager.getGaplessChunkUris(playlistUris[0], PlaybackMode.LOOP_ALL, playlistUris)
+        // Chunk starting at v1 with useTimestampSync=false should include v1 and v2, but break at v3
+        val chunkV1 = playlistManager.getGaplessChunkUris(playlistUris[0], PlaybackMode.LOOP_ALL, useTimestampSync = false, playlistUris = playlistUris)
         assertEquals(2, chunkV1.size)
         assertEquals(playlistUris[0], chunkV1[0]) // v1
         assertEquals(playlistUris[1], chunkV1[1]) // v2
 
         // Chunk starting at v3 should only contain v3 (next one wraps to v1, which differs from v3)
-        val chunkV3 = playlistManager.getGaplessChunkUris(playlistUris[2], PlaybackMode.LOOP_ALL, playlistUris)
+        val chunkV3 = playlistManager.getGaplessChunkUris(playlistUris[2], PlaybackMode.LOOP_ALL, useTimestampSync = false, playlistUris = playlistUris)
         assertEquals(1, chunkV3.size)
         assertEquals(playlistUris[2], chunkV3[0])
+
+        // With useTimestampSync=true, mixed transforms stay in one gapless playlist: v1 -> v2 -> v3
+        val gaplessAll = playlistManager.getGaplessChunkUris(playlistUris[0], PlaybackMode.LOOP_ALL, useTimestampSync = true, playlistUris = playlistUris)
+        assertEquals(3, gaplessAll.size)
+        assertEquals(playlistUris[0], gaplessAll[0])
+        assertEquals(playlistUris[1], gaplessAll[1])
+        assertEquals(playlistUris[2], gaplessAll[2])
     }
 
     @Test
@@ -94,7 +104,7 @@ class PlaylistManagerTest {
         val playlistUris = playlistManager.getPlaylistUris()
 
         // Chunk starting at v2 should wrap around and include all videos: v2 -> v3 -> v1
-        val chunkV2 = playlistManager.getGaplessChunkUris(playlistUris[1], PlaybackMode.LOOP_ALL, playlistUris)
+        val chunkV2 = playlistManager.getGaplessChunkUris(playlistUris[1], PlaybackMode.LOOP_ALL, useTimestampSync = false, playlistUris = playlistUris)
         
         assertEquals(3, chunkV2.size)
         assertEquals(playlistUris[1], chunkV2[0]) // v2
@@ -118,7 +128,7 @@ class PlaylistManagerTest {
         // At least one of them MUST be the last in the shuffle sequence and return a chunk size of 1.
         var foundBoundary = false
         for (uri in playlistUris) {
-            val chunk = playlistManager.getGaplessChunkUris(uri, PlaybackMode.SHUFFLE, playlistUris)
+            val chunk = playlistManager.getGaplessChunkUris(uri, PlaybackMode.SHUFFLE, useTimestampSync = true, playlistUris = playlistUris)
             if (chunk.size < playlistUris.size) {
                 foundBoundary = true
             }

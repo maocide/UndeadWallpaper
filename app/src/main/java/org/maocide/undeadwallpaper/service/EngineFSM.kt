@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.service
 
 /**
@@ -18,18 +21,33 @@ sealed class EngineState {
     /**
      * The organism enters apparent death (stasis) upon encountering unresolvable media corruption
      * or hardware decoder starvation. Displays the quarantine emergency feed.
+     *
+     * Only the user leaves it, by picking a video ([EngineEvent.UserVideoSelected]). System events
+     * (surface loss, unlock, GL loss) release or rebuild the display but never load another video:
+     * an induced failure must not become a way to swap what plays.
      * @param cause Diagnostic reason for entering stasis.
      * @param isZeroDecoder True if hardware decoders are starved, forcing static texture rendering without MediaCodec.
+     * @param isReleased True while the display (player, GL) is released, e.g. surface gone or preview hidden.
      */
-    data class Thanatosis(val cause: String, val isZeroDecoder: Boolean = false) : EngineState()
+    data class Thanatosis(
+        val cause: String,
+        val isZeroDecoder: Boolean,
+        val isReleased: Boolean
+    ) : EngineState()
 
     /** The player is currently being destroyed. Ignore all startup requests. */
     object Releasing : EngineState()
 }
 
 sealed class EngineEvent {
-    /** Request to build and prepare the player (e.g. onSurfaceCreated). */
+    /** Request to build and prepare the player (e.g. onSurfaceCreated). In Thanatosis it only rebuilds the display. */
     object InitializeRequested : EngineEvent()
+
+    /**
+     * The user picked a video (or pressed "Set wallpaper" again). The only way out of Thanatosis.
+     * @param isVisible Visible engines reinitialize now; hidden ones release and initialize once visible.
+     */
+    data class UserVideoSelected(val isVisible: Boolean) : EngineEvent()
 
     /** Signals the async initialization coroutine has finished preparing the player. */
     object InitializationComplete : EngineEvent()
@@ -58,6 +76,9 @@ sealed class EngineEffect {
     data class StartInitialization(val lumaScale: Float) : EngineEffect()
     data class ApplyPlayWhenReady(val play: Boolean) : EngineEffect()
     data class StartThanatosis(val cause: String, val isZeroDecoder: Boolean) : EngineEffect()
+
+    /** Rebuild the Thanatosis display of the same type on the current surface. */
+    data class RestoreThanatosis(val cause: String, val isZeroDecoder: Boolean) : EngineEffect()
     object StartRelease : EngineEffect()
     object None : EngineEffect()
 }
@@ -78,6 +99,20 @@ class EngineFSM(private val context: android.content.Context) {
     }
 
     private fun reduce(currentState: EngineState, event: EngineEvent): Pair<EngineState, EngineEffect> {
+        if (event is EngineEvent.UserVideoSelected) {
+            if (currentState is EngineState.Thanatosis) {
+                // User selected a video in the app.
+                return if (event.isVisible) {
+                    Pair(EngineState.Initializing, EngineEffect.StartInitialization(computeLumaScale()))
+                } else {
+                    Pair(EngineState.Releasing, EngineEffect.StartRelease)
+                }
+            }
+            // Outside Thanatosis a user pick is a plain reinit, or a release while hidden.
+            val plain = if (event.isVisible) EngineEvent.InitializeRequested else EngineEvent.ReleaseRequested
+            return reduce(currentState, plain)
+        }
+
         return when (currentState) {
             is EngineState.Uninitialized -> {
                 when (event) {
@@ -95,7 +130,7 @@ class EngineFSM(private val context: android.content.Context) {
                     }
 
                     is EngineEvent.EnterThanatosis -> Pair(
-                        EngineState.Thanatosis(event.cause, event.isZeroDecoder),
+                        EngineState.Thanatosis(event.cause, event.isZeroDecoder, isReleased = false),
                         EngineEffect.StartThanatosis(event.cause, event.isZeroDecoder)
                     )
 
@@ -114,7 +149,7 @@ class EngineFSM(private val context: android.content.Context) {
                     is EngineEvent.HardwareFailure -> Pair(EngineState.Releasing, EngineEffect.StartRelease)
 
                     is EngineEvent.EnterThanatosis -> Pair(
-                        EngineState.Thanatosis(event.cause, event.isZeroDecoder),
+                        EngineState.Thanatosis(event.cause, event.isZeroDecoder, isReleased = false),
                         EngineEffect.StartThanatosis(event.cause, event.isZeroDecoder)
                     )
 
@@ -149,7 +184,7 @@ class EngineFSM(private val context: android.content.Context) {
                     is EngineEvent.HardwareFailure -> Pair(EngineState.Releasing, EngineEffect.StartRelease)
 
                     is EngineEvent.EnterThanatosis -> Pair(
-                        EngineState.Thanatosis(event.cause, event.isZeroDecoder),
+                        EngineState.Thanatosis(event.cause, event.isZeroDecoder, isReleased = false),
                         EngineEffect.StartThanatosis(event.cause, event.isZeroDecoder)
                     )
 
@@ -158,35 +193,46 @@ class EngineFSM(private val context: android.content.Context) {
             }
 
             is EngineState.Thanatosis -> {
+                val restore = Pair(
+                    currentState.copy(isReleased = false),
+                    EngineEffect.RestoreThanatosis(currentState.cause, currentState.isZeroDecoder)
+                )
                 when (event) {
                     is EngineEvent.VisibilityChanged -> {
-                        if (currentState.isZeroDecoder) {
-                            Pair(currentState, EngineEffect.None)
-                        } else {
-                            Pair(currentState, EngineEffect.ApplyPlayWhenReady(event.isVisible))
+                        when {
+                            currentState.isReleased && event.isVisible -> restore
+                            currentState.isReleased || currentState.isZeroDecoder -> Pair(
+                                currentState,
+                                EngineEffect.None
+                            )
+
+                            else -> Pair(currentState, EngineEffect.ApplyPlayWhenReady(event.isVisible))
                         }
                     }
 
-                    is EngineEvent.InitializeRequested -> {
-                        // The Resurrection Exit Ramp: user selected a new video in Settings UI.
-                        Pair(
-                            EngineState.Initializing,
-                            EngineEffect.StartInitialization(computeLumaScale())
-                        )
-                    }
+                    // System (re)start: surface created, unlock, GL loss. Show Thanatosis again, never exit.
+                    is EngineEvent.InitializeRequested -> restore
 
-                    is EngineEvent.ReleaseRequested -> Pair(EngineState.Releasing, EngineEffect.StartRelease)
+                    // Surface gone, preview hidden or GL lost: free player and decoders, stay in Thanatosis.
+                    is EngineEvent.ReleaseRequested, is EngineEvent.HardwareFailure -> {
+                        if (currentState.isReleased) {
+                            Pair(currentState, EngineEffect.None)
+                        } else {
+                            Pair(currentState.copy(isReleased = true), EngineEffect.StartRelease)
+                        }
+                    }
 
                     is EngineEvent.EnterThanatosis -> {
                         val upgradedZeroDecoder = currentState.isZeroDecoder || event.isZeroDecoder
-                        Pair(
-                            EngineState.Thanatosis(event.cause, upgradedZeroDecoder),
-                            if (upgradedZeroDecoder != currentState.isZeroDecoder) {
+                        val next = currentState.copy(cause = event.cause, isZeroDecoder = upgradedZeroDecoder)
+                        // A released display picks up the upgrade when it is restored.
+                        val effect =
+                            if (upgradedZeroDecoder != currentState.isZeroDecoder && !currentState.isReleased) {
                                 EngineEffect.StartThanatosis(event.cause, true)
                             } else {
                                 EngineEffect.None
                             }
-                        )
+                        Pair(next, effect)
                     }
 
                     else -> Pair(currentState, EngineEffect.None)

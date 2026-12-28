@@ -1,4 +1,7 @@
-package org.maocide.undeadwallpaper.render
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render.layer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

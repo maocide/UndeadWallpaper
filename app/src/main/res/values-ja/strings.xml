@@ -45,6 +45,9 @@
     <string name="brightness">明るさ</string>
     <string name="contrast">コントラスト</string>
     <string name="saturation">彩度</string>
+    <string name="temperature">色温度</string>
+    <string name="tint">色合い</string>
+    <string name="hue">色相</string>
     <string name="reset">リセット</string>
     <string name="reset_all">すべてリセット</string>
     <string name="rotation">回転</string>

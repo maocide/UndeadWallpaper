@@ -8,8 +8,9 @@
   <meta name="description"
     content="Undead Wallpaper is a free, open-source (GPLv3) Android video live wallpaper engine built on OpenGL ES 2.0 and ExoPlayer. No ads, no INTERNET permission, VSYNC-aligned frame pacing, GPU color grading, ambient backdrops, and reproducible lab benchmarks.">
   <link rel="canonical" href="https://maocide.github.io/UndeadWallpaper/">
-  <link rel="icon" type="image/png" sizes="192x192" href="media/mascot.png">
-  <link rel="apple-touch-icon" href="media/mascot.png">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
   <meta property="og:site_name" content="Undead Wallpaper">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Undead Wallpaper — OpenGL ES + ExoPlayer Video Live Wallpaper Engine">
@@ -40,7 +41,7 @@
     "alternateName": "UndeadWallpaper",
     "operatingSystem": "Android 12+",
     "applicationCategory": "UtilitiesApplication",
-    "softwareVersion": "1.5.1",
+    "softwareVersion": "1.5.3",
     "license": "https://www.gnu.org/licenses/gpl-3.0.html",
     "url": "https://maocide.github.io/UndeadWallpaper/",
     "codeRepository": "https://github.com/maocide/UndeadWallpaper",
@@ -155,12 +156,12 @@
           <article class="card">
             <h3>Gapless Video Playlists</h3>
             <p>Paginated playlist slots with Loop All and Shuffle execution, smart unlock-start states, and
-              hardware-decoded gapless transitions.</p>
+              frame-exact gapless transitions across mixed per-clip settings.</p>
           </article>
           <article class="card">
             <h3>Real-Time GPU Color Grading</h3>
-            <p>Per-video brightness, contrast, saturation, ambient blurred or solid backdrops, zoom, rotation,
-              mirroring, and live phone-aspect preview calibration.</p>
+            <p>Per-video brightness, contrast, saturation, temperature, tint, and hue rotation, ambient blurred or
+              solid backdrops, zoom, rotation, mirroring, and live phone-aspect preview calibration.</p>
           </article>
           <article class="card">
             <h3>Material You &amp; Undead Affects</h3>
@@ -433,7 +434,7 @@
                 smooth</a></strong> frame pacing.</p>
         </div>
         <div class="card">
-          <h3>Engine Lineage</h3>
+          <h3>Built Like a Game Engine</h3>
           <p>Written by a developer who built an OpenGL ES 2.0 Android game engine by hand, in Java with zero per-frame
             allocations, years before this project. Same discipline here: per-frame state is reused in place, and the
             GPU draws only when a frame is due.</p>

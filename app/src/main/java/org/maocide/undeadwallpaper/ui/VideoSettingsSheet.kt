@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import android.graphics.drawable.BitmapDrawable
@@ -15,6 +18,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.slider.Slider
+import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.databinding.SheetVideoSettingsBinding
 import org.maocide.undeadwallpaper.event.WallpaperEvent
@@ -34,6 +38,7 @@ import org.maocide.undeadwallpaper.data.VideoFileManager
 import org.maocide.undeadwallpaper.ui.preview.PreviewPeekController
 import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.DisplayGeometryHelper
+import org.maocide.undeadwallpaper.utils.installInputGate
 import org.maocide.undeadwallpaper.utils.preventDoubleInput
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
 
@@ -74,7 +79,9 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
     override fun onCreateDialog(savedInstanceState: Bundle?): android.app.Dialog {
         val dialog = super.onCreateDialog(savedInstanceState) as BottomSheetDialog
-        dialog.window?.setHideOverlayWindows(true)
+        val window = requireNotNull(dialog.window) { "BottomSheetDialog has no window" }
+        window.setHideOverlayWindows(true)
+        window.installInputGate(BuildConfig.DEBUG)
         dialog.setOnShowListener { dialogInterface ->
             val d = dialogInterface as BottomSheetDialog
             val bottomSheet = d.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
@@ -195,6 +202,48 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
         setupListeners()
         syncUiStateWith(settings)
+        setupColorTabNewBadge()
+        restoreLastSelectedTab()
+    }
+
+    private fun setupColorTabNewBadge() {
+        val seenColorEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_COLOR)
+        val shouldShow = AccordionController.shouldShowNewBadge(seenColorEpoch, PreferencesManager.FEATURE_EPOCH_VIDEO_COLOR)
+        val badge = binding.badgeNewColorTab
+        AccordionController.applyNewBadgeState(badge = badge, visible = shouldShow, animateDismiss = false)
+        if (!shouldShow) return
+        binding.chipTabColor.doOnLayout { chip ->
+            if (_binding == null) return@doOnLayout
+            badge.doOnLayout { b ->
+                b.translationX = (chip.right - b.width * 0.65f).coerceAtLeast(0f)
+            }
+        }
+    }
+
+    private fun dismissColorTabNewBadge(animate: Boolean) {
+        val seenEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_COLOR)
+        if (seenEpoch < PreferencesManager.FEATURE_EPOCH_VIDEO_COLOR) {
+            preferencesManager.setAccordionSeenEpoch(
+                PreferencesManager.KEY_SEEN_EPOCH_VIDEO_COLOR,
+                PreferencesManager.FEATURE_EPOCH_VIDEO_COLOR
+            )
+        }
+        AccordionController.applyNewBadgeState(
+            badge = binding.badgeNewColorTab,
+            visible = false,
+            animateDismiss = animate
+        )
+    }
+
+    private fun restoreLastSelectedTab() {
+        val targetChipId = when (preferencesManager.getLastVideoSettingsTab()) {
+            PreferencesManager.VIDEO_SETTINGS_TAB_COLOR -> binding.chipTabColor.id
+            PreferencesManager.VIDEO_SETTINGS_TAB_THEME -> binding.chipTabTheme.id
+            else -> binding.chipTabPositioning.id
+        }
+        if (binding.settingsTabGroup.checkedChipId != targetChipId) {
+            binding.settingsTabGroup.check(targetChipId)
+        }
     }
 
     private fun setupAdaptivePreviewSize() {
@@ -250,6 +299,9 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             brightness = binding.brightnessSlider.value,
             contrast = binding.contrastSlider.value,
             saturation = binding.saturationSlider.value,
+            temperature = binding.temperatureSlider.value,
+            tint = binding.tintSlider.value,
+            hue = binding.hueSlider.value,
             backdropMode = backdropMode,
             backdropColor = backdropColor
         )
@@ -304,6 +356,15 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
 
             binding.saturationSlider.setValueSafe(settings.saturation)
             binding.saturationLabel.markIfModified(binding.saturationIcon, settings.saturation, defaults.saturation)
+
+            binding.temperatureSlider.setValueSafe(settings.temperature)
+            binding.temperatureLabel.markIfModified(binding.temperatureIcon, settings.temperature, defaults.temperature)
+
+            binding.tintSlider.setValueSafe(settings.tint)
+            binding.tintLabel.markIfModified(binding.tintIcon, settings.tint, defaults.tint)
+
+            binding.hueSlider.setValueSafe(settings.hue)
+            binding.hueLabel.markIfModified(binding.hueIcon, settings.hue, defaults.hue)
 
             themeSettingsController?.syncWith(settings)
 
@@ -401,6 +462,15 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             val checkedId = checkedIds[0]
             val isColorTab = checkedId == binding.chipTabColor.id
             val isThemeTab = checkedId == binding.chipTabTheme.id
+            val tabIndex = when {
+                isColorTab -> PreferencesManager.VIDEO_SETTINGS_TAB_COLOR
+                isThemeTab -> PreferencesManager.VIDEO_SETTINGS_TAB_THEME
+                else -> PreferencesManager.VIDEO_SETTINGS_TAB_POSITIONING
+            }
+            preferencesManager.setLastVideoSettingsTab(tabIndex)
+            if (isColorTab) {
+                dismissColorTabNewBadge(animate = true)
+            }
             if (isThemeTab) {
                 themeSettingsController?.dismissNewBadge(animate = true)
             }
@@ -539,6 +609,30 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
             onLiveChange = { applyPreviewTransform() }
         ) { value -> updateColorGradingSetting { it.copy(saturation = value) } }
 
+        setupSafeSlider(
+            binding.temperatureSlider,
+            binding.temperatureLabel,
+            binding.temperatureIcon,
+            defaults.temperature,
+            onLiveChange = { applyPreviewTransform() }
+        ) { value -> updateColorGradingSetting { it.copy(temperature = value) } }
+
+        setupSafeSlider(
+            binding.tintSlider,
+            binding.tintLabel,
+            binding.tintIcon,
+            defaults.tint,
+            onLiveChange = { applyPreviewTransform() }
+        ) { value -> updateColorGradingSetting { it.copy(tint = value) } }
+
+        setupSafeSlider(
+            binding.hueSlider,
+            binding.hueLabel,
+            binding.hueIcon,
+            defaults.hue,
+            onLiveChange = { applyPreviewTransform() }
+        ) { value -> updateColorGradingSetting { it.copy(hue = value) } }
+
         binding.buttonResetAdvanced.setSafeOnClickListener(debounceMs = 250L) {
             val previewReset = VideoSettings(
                 fileName = fileName,
@@ -555,7 +649,10 @@ class VideoSettingsSheet : BottomSheetDialogFragment() {
                         val hadGradedAutoAccent = !hadCustomAccent && ColorMathHelper.hasColorGrading(
                             brightness = current.brightness,
                             contrast = current.contrast,
-                            saturation = current.saturation
+                            saturation = current.saturation,
+                            temperature = current.temperature,
+                            tint = current.tint,
+                            hue = current.hue
                         )
                         val hadVisualChanges = current.copy(customAccentColor = null) != reset
                         preferencesManager.updateVideoSettings(fileName) { it.resetUserCustomizations() }

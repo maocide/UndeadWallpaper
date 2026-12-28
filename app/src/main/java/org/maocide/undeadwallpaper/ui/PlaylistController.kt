@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import android.content.Context
@@ -17,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.R
 import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.data.VideoFileManager
@@ -26,6 +30,7 @@ import org.maocide.undeadwallpaper.event.WallpaperEventBus
 import org.maocide.undeadwallpaper.model.VideoSettings
 import org.maocide.undeadwallpaper.model.RecentFile
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
+import org.maocide.undeadwallpaper.utils.showGated
 import java.io.File
 
 /**
@@ -176,7 +181,7 @@ class PlaylistController(
             .setOnCancelListener {
                 recentFilesAdapter.restoreItem(item)
             }
-            .show()
+            .showGated(BuildConfig.DEBUG)
     }
 
     private fun handlePlaylistItemRemoved(item: RecentFile) {

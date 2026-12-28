@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui.preview
 
 import android.content.Context
@@ -14,11 +17,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
-import org.maocide.undeadwallpaper.model.BackdropMode
-import org.maocide.undeadwallpaper.model.RenderTransforms
+import org.maocide.undeadwallpaper.render.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.VideoSettings
-import org.maocide.undeadwallpaper.render.AmbientBackdropLayer
+import org.maocide.undeadwallpaper.render.layer.AmbientBackdropLayer
+import org.maocide.undeadwallpaper.render.layer.FrameContext
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 import org.maocide.undeadwallpaper.render.RenderShaders
 import org.maocide.undeadwallpaper.utils.ColorMathHelper
@@ -47,7 +50,7 @@ import kotlin.math.sin
  * Dedicated OpenGL ES 2.0 video renderer for the UI preview TextureView in SettingsFragment.
  *
  * Mirrors the exact fragment shader grading (contrast, saturation, brightness) and orthographic
- * MVP matrix math of [org.maocide.undeadwallpaper.service.GLVideoRenderer] while remaining
+ * MVP matrix math of [org.maocide.undeadwallpaper.render.GLVideoRenderer] while remaining
  * completely decoupled from WallpaperService lifecycle, parallax launcher offsets, and
  * canvas fallback mechanisms.
  */
@@ -98,6 +101,13 @@ class PreviewVideoRenderer(private val context: Context) {
 
     // Tier 2 Ambient Blurred Video Backdrop layer (GL_TEXTURE2)
     private val ambientBackdrop = AmbientBackdropLayer()
+
+    // Inputs for the backdrop layer, refilled in place each frame. GL thread only.
+    // The app preview has no zero-decoder state and never draws the wallpaper-preview badge.
+    private val frame = FrameContext().apply {
+        isZeroDecoder = false
+        isPreview = false
+    }
     private var isViewportOccluded = false
 
     fun setAmbientBackdrop(bitmap: Bitmap?) {
@@ -122,9 +132,9 @@ class PreviewVideoRenderer(private val context: Context) {
     private var maTextureHandle = 0
     private var muMVPMatrixHandle = 0
     private var muSTMatrixHandle = 0
-    private var muBrightnessHandle = 0
-    private var muContrastHandle = 0
-    private var muSaturationHandle = 0
+    private var muColorMatrixHandle = 0
+    private var muColorOffsetHandle = 0
+
 
     private val triangleVerticesData = floatArrayOf(
         -1.0f, -1.0f, 0f, 0f, 0f,
@@ -326,16 +336,23 @@ class PreviewVideoRenderer(private val context: Context) {
         )
         GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT or GLES20.GL_COLOR_BUFFER_BIT)
 
-        if (!isViewportOccluded && readBuffer.backdropMode == BackdropMode.AMBIENT_BLUR) {
-            ambientBackdrop.draw(
-                viewportWidth = viewportWidth,
-                viewportHeight = viewportHeight,
-                brightness = readBuffer.brightness,
-                contrast = readBuffer.contrast,
-                saturation = readBuffer.saturation,
-                hardwareCalibrationOffset = hardwareCalibrationOffset,
-                baseProgramId = programId
-            )
+        frame.updateColorGrade(
+            brightness = readBuffer.brightness,
+            contrast = readBuffer.contrast,
+            saturation = readBuffer.saturation,
+            temperature = readBuffer.temperature,
+            tint = readBuffer.tint,
+            hue = readBuffer.hue
+        )
+
+        frame.viewportWidth = viewportWidth
+        frame.viewportHeight = viewportHeight
+        frame.baseProgramId = programId
+        frame.hardwareCalibrationOffset = hardwareCalibrationOffset
+        frame.backdropMode = readBuffer.backdropMode
+        frame.isViewportOccluded = isViewportOccluded
+        if (ambientBackdrop.isActive(frame)) {
+            ambientBackdrop.draw(frame)
         }
 
         GLES20.glUseProgram(programId)
@@ -350,9 +367,8 @@ class PreviewVideoRenderer(private val context: Context) {
 
         GLES20.glUniformMatrix4fv(muMVPMatrixHandle, 1, false, mvpMatrix, 0)
         GLES20.glUniformMatrix4fv(muSTMatrixHandle, 1, false, stMatrix, 0)
-        GLES20.glUniform1f(muBrightnessHandle, readBuffer.brightness)
-        GLES20.glUniform1f(muContrastHandle, readBuffer.contrast)
-        GLES20.glUniform1f(muSaturationHandle, readBuffer.saturation)
+        GLES20.glUniformMatrix3fv(muColorMatrixHandle, 1, false, frame.colorMatrix, 0)
+        GLES20.glUniform3fv(muColorOffsetHandle, 1, frame.colorOffset, 0)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         if (textureId != 0) {
@@ -506,9 +522,8 @@ class PreviewVideoRenderer(private val context: Context) {
         maTextureHandle = GLES20.glGetAttribLocation(programId, "aTextureCoord")
         muMVPMatrixHandle = GLES20.glGetUniformLocation(programId, "uMVPMatrix")
         muSTMatrixHandle = GLES20.glGetUniformLocation(programId, "uSTMatrix")
-        muBrightnessHandle = GLES20.glGetUniformLocation(programId, "uBrightness")
-        muContrastHandle = GLES20.glGetUniformLocation(programId, "uContrast")
-        muSaturationHandle = GLES20.glGetUniformLocation(programId, "uSaturation")
+        muColorMatrixHandle = GLES20.glGetUniformLocation(programId, "uColorMatrix")
+        muColorOffsetHandle = GLES20.glGetUniformLocation(programId, "uColorOffset")
 
         val sTextureHandle = GLES20.glGetUniformLocation(programId, "sTexture")
         GLES20.glUseProgram(programId)
@@ -520,7 +535,7 @@ class PreviewVideoRenderer(private val context: Context) {
     }
 
     private fun releaseGL() {
-        ambientBackdrop.release(recycleBitmaps = true)
+        ambientBackdrop.release()
         if (eglDisplay !== EGL10.EGL_NO_DISPLAY) {
             egl?.eglMakeCurrent(eglDisplay, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
             if (eglSurface !== EGL10.EGL_NO_SURFACE) {

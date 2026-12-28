@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.data
 
 import org.maocide.undeadwallpaper.model.PlaybackMode
@@ -73,6 +76,23 @@ class PlaylistManager(
     }
 
     /**
+     * True when the file behind [uri] still has the size recorded at import, the same rule
+     * [getPlaylistUris] applies to the rest of the playlist. A file without a recorded size
+     * (legacy import, not migrated yet) passes if it exists. A missing file fails.
+     */
+    suspend fun matchesImportedSize(uri: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val path = uri.toUri().path ?: return@withContext false
+        val file = File(path)
+        val expectedSize = prefs.getVideoSettings(file.name).expectedFileSize
+            ?: return@withContext file.exists()
+        val actualSize = file.length()
+        if (actualSize != expectedSize) {
+            FileLogger.w(TAG, "File size mismatch for ${file.name} (expected: $expectedSize, actual: $actualSize).")
+        }
+        actualSize == expectedSize
+    }
+
+    /**
      * Returns the cached shuffled order for the playlist.
      * If the cache is empty, it generates a new non-repeating random sequence.
      */
@@ -97,12 +117,24 @@ class PlaylistManager(
 
     /**
      * Returns a contiguous sequence (chunk) of media URIs starting with [currentUri].
-     * The sequence continues as long as subsequent videos in the playlist share the
-     * exact same visual transform settings (scaling, pan, zoom, rotation, brightness).
-     * If a video requires a visual change, the chunk ends, forcing the player to
-     * hit a playback boundary so the renderer can safely apply the new settings.
+     *
+     * When [useTimestampSync] is true, the GL renderer latches per-clip visual transforms
+     * atomically on each clip's Frame #1 timestamp, so mixed-geometry / mixed-settings clips
+     * can play gaplessly in a single ExoPlayer playlist without forcing decoder reinits.
+     *
+     * When [useTimestampSync] is false (fallback for drivers whose `SurfaceTexture.timestamp`
+     * cannot be matched to ExoPlayer's clock), the sequence breaks whenever visual transform
+     * settings differ, forcing a playback boundary so the renderer can safely apply new settings.
+     *
+     * In [PlaybackMode.SHUFFLE], chunks always stop at the end of the current shuffle sequence
+     * so `STATE_ENDED` triggers regeneration of a fresh random permutation for the next loop.
      */
-    suspend fun getGaplessChunkUris(currentUri: String, playbackMode: PlaybackMode, playlistUris: List<String>? = null): List<String> {
+    suspend fun getGaplessChunkUris(
+        currentUri: String,
+        playbackMode: PlaybackMode,
+        useTimestampSync: Boolean,
+        playlistUris: List<String>? = null
+    ): List<String> {
         val actualPlaylistUris = playlistUris ?: getPlaylistUris()
         if (actualPlaylistUris.isEmpty()) return emptyList()
 
@@ -113,20 +145,20 @@ class PlaylistManager(
             return chunkUris
         }
 
-        // Map generation before the loop (O(N) operation done once)
-        val settingsMap = prefs.getPlaylistSettings().associateBy { it.fileName }
-
-        val baseUriParsed = currentUri.toUri()
-        val baseFileName = baseUriParsed.lastPathSegment ?: ""
-
-        // Map lookup
-        val baseSettings = settingsMap[baseFileName] ?: prefs.getVideoSettings(baseFileName)
-        val isBackdropVisible = RenderGeometryCalculator.isBackdropPotentiallyVisible(
-            settings = baseSettings,
-            viewportWidth = prefs.getRawScreenShortSide(),
-            viewportHeight = prefs.getRawScreenLongSide(),
-            isParallaxEnabled = prefs.isParallaxEnabled()
-        )
+        // Only needed when falling back to transform-based chunking (useTimestampSync == false)
+        val settingsMap = if (useTimestampSync) emptyMap() else prefs.getPlaylistSettings().associateBy { it.fileName }
+        val baseSettings = if (useTimestampSync) null else {
+            val baseFileName = currentUri.toUri().lastPathSegment ?: ""
+            settingsMap[baseFileName] ?: prefs.getVideoSettings(baseFileName)
+        }
+        val isBackdropVisible = if (baseSettings == null) false else {
+            RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                settings = baseSettings,
+                viewportWidth = prefs.getRawScreenShortSide(),
+                viewportHeight = prefs.getRawScreenLongSide(),
+                isParallaxEnabled = prefs.isParallaxEnabled()
+            )
+        }
 
         // Figure out our current position in the sequence
         var currentIndex = actualPlaylistUris.indexOf(currentUri)
@@ -158,18 +190,17 @@ class PlaylistManager(
             val nextLogicalIndex = sequenceOrder[wrappedPositionInSequence]
 
             val nextUriStr = actualPlaylistUris[nextLogicalIndex]
-            val nextUriParsed = nextUriStr.toUri()
-            val nextFileName = nextUriParsed.lastPathSegment ?: ""
-
-            // O(1) Map lookup inside the loop
-            val nextSettings = settingsMap[nextFileName] ?: prefs.getVideoSettings(nextFileName)
-
-            // Check transforms difference in VideoSettings model that would require GL matrix/uniforms updates
-            if (baseSettings.hasSameVisualTransformsAs(nextSettings, isBackdropVisible = isBackdropVisible)) {
+            if (useTimestampSync) {
                 chunkUris.add(nextUriStr)
             } else {
-                // Settings differ, break
-                break
+                val nextFileName = nextUriStr.toUri().lastPathSegment ?: ""
+                val nextSettings = settingsMap[nextFileName] ?: prefs.getVideoSettings(nextFileName)
+                if (baseSettings!!.hasSameVisualTransformsAs(nextSettings, isBackdropVisible = isBackdropVisible)) {
+                    chunkUris.add(nextUriStr)
+                } else {
+                    // Settings differ, break
+                    break
+                }
             }
         }
 

@@ -7,6 +7,8 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_sheet_rim"
     android:clipToOutline="true"
+    android:accessibilityDataSensitive="yes"
+    tools:targetApi="upside_down_cake"
     tools:context=".ui.VideoSettingsSheet">
 
     <LinearLayout
@@ -166,6 +168,28 @@
                     android:layout_height="wrap_content"
                     android:text="@string/theme_header" />
             </com.google.android.material.chip.ChipGroup>
+
+            <TextView
+                android:id="@+id/badge_new_color_tab"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-2dp"
+                android:background="@drawable/bg_new_stamp"
+                android:elevation="4dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:paddingTop="1dp"
+                android:paddingBottom="1dp"
+                android:text="@string/badge_new_stamp"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:letterSpacing="0.08"
+                android:textColor="?attr/colorPrimary"
+                android:visibility="gone"
+                android:importantForAccessibility="no"
+                app:layout_constraintStart_toStartOf="@id/settings_tab_group"
+                app:layout_constraintTop_toTopOf="@id/settings_tab_group"
+                tools:visibility="visible" />
 
             <TextView
                 android:id="@+id/badge_new_theme_tab"
@@ -623,6 +647,117 @@
                         android:layout_height="24dp"
                         android:layout_marginStart="16dp"
                         android:src="@drawable/ic_saturation"
+                        android:contentDescription="@null"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:alpha="0.5"
+                        app:tint="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/temperature_label"
+                    android:text="@string/temperature"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/temperature_slider"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:valueFrom="-1.0"
+                        android:valueTo="1.0"
+                        android:value="0.0"
+                        android:stepSize="0.05"
+                        app:tickVisible="false" app:trackStopIndicatorSize="0dp" />
+
+                    <ImageView
+                        android:id="@+id/temperature_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="16dp"
+                        android:src="@drawable/ic_temperature"
+                        android:contentDescription="@null"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:alpha="0.5"
+                        app:tint="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tint_label"
+                    android:text="@string/tint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/tint_slider"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:valueFrom="-1.0"
+                        android:valueTo="1.0"
+                        android:value="0.0"
+                        android:stepSize="0.05"
+                        app:tickVisible="false" app:trackStopIndicatorSize="0dp" />
+
+                    <ImageView
+                        android:id="@+id/tint_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="16dp"
+                        android:src="@drawable/ic_tint"
+                        android:contentDescription="@null"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:alpha="0.5"
+                        app:tint="?android:attr/textColorSecondary" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/hue_label"
+                    android:text="@string/hue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="?android:attr/textColorSecondary" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/hue_slider"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:valueFrom="-180.0"
+                        android:valueTo="180.0"
+                        android:value="0.0"
+                        android:stepSize="5.0"
+                        app:tickVisible="false" app:trackStopIndicatorSize="0dp" />
+
+                    <ImageView
+                        android:id="@+id/hue_icon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_marginStart="16dp"
+                        android:src="@drawable/ic_hue"
                         android:contentDescription="@null"
                         android:background="?attr/selectableItemBackgroundBorderless"
                         android:alpha="0.5"

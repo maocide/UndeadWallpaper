@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.model
 
 import kotlinx.serialization.json.Json
@@ -42,6 +45,9 @@ class VideoSettingsTest {
             "brightness",
             "contrast",
             "saturation",
+            "temperature",
+            "tint",
+            "hue",
             "flipHorizontal",
             "flipVertical",
             "backdropMode",
@@ -127,6 +133,9 @@ class VideoSettingsTest {
         val dimmed = base.copy(brightness = 0.8f)
         val contrasted = base.copy(contrast = 1.25f)
         val desaturated = base.copy(saturation = 0.0f)
+        val warmed = base.copy(temperature = 0.5f)
+        val tinted = base.copy(tint = -0.4f)
+        val hueShifted = base.copy(hue = 90f)
         val fitMode = base.copy(scalingMode = ScalingMode.FIT)
 
         assertFalse(base.hasSameVisualTransformsAs(zoomed, isBackdropVisible = true))
@@ -138,6 +147,9 @@ class VideoSettingsTest {
         assertFalse(base.hasSameVisualTransformsAs(dimmed, isBackdropVisible = true))
         assertFalse(base.hasSameVisualTransformsAs(contrasted, isBackdropVisible = true))
         assertFalse(base.hasSameVisualTransformsAs(desaturated, isBackdropVisible = true))
+        assertFalse(base.hasSameVisualTransformsAs(warmed, isBackdropVisible = true))
+        assertFalse(base.hasSameVisualTransformsAs(tinted, isBackdropVisible = true))
+        assertFalse(base.hasSameVisualTransformsAs(hueShifted, isBackdropVisible = true))
         assertFalse(base.hasSameVisualTransformsAs(fitMode, isBackdropVisible = true))
     }
 
@@ -178,6 +190,9 @@ class VideoSettingsTest {
             brightness = 1.4f,
             contrast = 0.75f,
             saturation = 1.8f,
+            temperature = 0.6f,
+            tint = -0.35f,
+            hue = -120f,
             flipHorizontal = true,
             flipVertical = true,
             backdropMode = BackdropMode.SOLID_COLOR,

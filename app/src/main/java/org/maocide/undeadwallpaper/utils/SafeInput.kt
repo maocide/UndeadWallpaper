@@ -1,19 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.utils
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import android.view.accessibility.AccessibilityManager
 import org.maocide.undeadwallpaper.BuildConfig
 
 /**
  * Replaces standard click listeners with a debounced click listener that prevents double inputs,
  * validates touch events against window focus and overlays enforcing physical touch.
+ * A click must follow a physical touch-up on this view; accessibility actions are refused.
  */
 @SuppressLint("ClickableViewAccessibility")
 fun View.setSafeOnClickListener(
@@ -22,6 +24,7 @@ fun View.setSafeOnClickListener(
     action: (View) -> Unit
 ) {
     this.filterTouchesWhenObscured = true
+    this.denyAccessibilityActions(BuildConfig.DEBUG)
 
     var downTime = 0L
     var lastPhysicalTouchUpTime = 0L
@@ -73,13 +76,10 @@ fun View.setSafeOnClickListener(
         val nowUptime = SystemClock.uptimeMillis()
         val nowRealtime = SystemClock.elapsedRealtime()
 
-        // Verify click originates from recent touch unless touch exploration or debug build is active
-        val accessibilityManager = v.context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
-        val isTouchExploration = accessibilityManager?.isTouchExplorationEnabled == true
-
+        // Verify the click originates from a recent physical touch-up (debug builds bypass)
         val hasPhysicalProvenance = (nowUptime - lastPhysicalTouchUpTime) in 0..200L
 
-        if (!hasPhysicalProvenance && !isTouchExploration && !BuildConfig.DEBUG) {
+        if (!hasPhysicalProvenance && !BuildConfig.DEBUG) {
             return@setOnClickListener
         }
 
@@ -94,10 +94,11 @@ fun View.setSafeOnClickListener(
  * Applies touch debouncing and overlay validation to a View WITHOUT
  * overriding its click listeners.
  * Useful for Switches, Checkboxes, Sliders, and RadioButtons where you want to use
- * setOnCheckedChangeListener with debounced touch handling.
+ * setOnCheckedChangeListener with debounced touch handling. Accessibility actions are refused.
  */
 fun View.preventDoubleInput(minTapDurationMs: Long = 10L) {
     this.filterTouchesWhenObscured = true
+    this.denyAccessibilityActions(BuildConfig.DEBUG)
 
     var downTime = 0L
 

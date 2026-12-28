@@ -55,15 +55,13 @@ If you need capabilities outside our core scope:
 
 * **Latest Architecture Only:** Active development and maintenance apply strictly to the latest release (`v1.5.1+`) targeting Android 12+ (`API 31+`).
 * **Zero Legacy Backports:** Builds prior to the current release are permanently deprecated. Historical binaries are not maintained, supported, or mirrored.
-* **Untrusted Repacks:** Official builds are distributed strictly through **Google Play** (or compiled directly from this source repository). Third-party mirrors, automated APK scrapers, or modified repacks with altered signatures are untrusted and unsupported.
+* **Untrusted Repacks:** Official builds are distributed strictly through **Google Play** and **GitHub Releases** (or compiled directly from this source repository). Third-party mirrors, automated APK scrapers, or modified repacks with altered signatures are untrusted and unsupported.
 
 ---
 
-## Submitting Changes
+## Contributions
 
-1. **Check the Pillars First:** This is a solo-maintained project and external pull requests are accepted selectively. For custom workflows or out-of-scope features, fork freely under GPLv3.
-2. **Keep it Atomic:** One pull request = one specific fix or enhancement. Do not bundle UI refactors with engine modifications.
-3. **Verify on Hardware:** Test your changes on physical Android hardware across different refresh rates and OS versions.
+Issues and external pull requests are closed. The project is developed and tested in-house. For custom workflows or out-of-scope features, fork freely under GPLv3.
 
 
 Keep the code clean, and let's keep this thing alive or undead.

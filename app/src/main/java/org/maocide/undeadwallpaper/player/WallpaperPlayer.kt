@@ -1,4 +1,7 @@
-package org.maocide.undeadwallpaper.service
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.player
 
 import android.content.Context
 import android.os.Handler
@@ -29,12 +32,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.maocide.undeadwallpaper.model.BufferConfig
 import org.maocide.undeadwallpaper.model.PlaybackMode
+import org.maocide.undeadwallpaper.render.ClipSpec
+import org.maocide.undeadwallpaper.render.FrameClipRing
 import org.maocide.undeadwallpaper.utils.FileLogger
 import kotlin.random.Random
 
 interface WallpaperPlayerListener {
     fun onPlayerError(error: PlaybackException)
-    fun onVideoSizeChanged(width: Int, height: Int)
     fun onVideoFrameRateChanged(mediaId: String, frameRate: Float)
     fun onPlaybackStateChanged(playbackState: Int)
     fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int)
@@ -44,6 +48,7 @@ interface WallpaperPlayerListener {
 
 class WallpaperPlayer(
     private val context: Context,
+    private val frameClips: FrameClipRing<ClipSpec>,
     private val listener: WallpaperPlayerListener
 ) {
     private val TAG: String = javaClass.simpleName
@@ -61,6 +66,13 @@ class WallpaperPlayer(
 
     // Expose just enough surface area for UndeadWallpaperService to use
 
+    /** Playing item and its position, read together so they always belong to each other. */
+    class PlaybackPoint(val mediaId: String?, val positionMs: Long)
+
+    suspend fun getPlaybackPointSuspend(): PlaybackPoint = kotlinx.coroutines.withContext(playbackDispatcher) {
+        PlaybackPoint(player?.currentMediaItem?.mediaId, player?.currentPosition ?: 0L)
+    }
+
     suspend fun getCurrentPositionSuspend(): Long = kotlinx.coroutines.withContext(playbackDispatcher) {
         player?.currentPosition ?: 0L
     }
@@ -77,17 +89,10 @@ class WallpaperPlayer(
         @OptIn(UnstableApi::class)
         get() = player?.playbackLooper?.thread?.isAlive ?: false
 
-    @OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun setMediaSourcesAsync(mediaSources: List<androidx.media3.exoplayer.source.MediaSource>) = playbackScope.launch {
-        player?.setMediaSources(mediaSources)
-    }
-
-    fun seekToAsync(positionMs: Long) = playbackScope.launch {
-        player?.seekTo(positionMs)
-    }
-
-    fun seekToAsync(mediaItemIndex: Int, positionMs: Long) = playbackScope.launch {
-        player?.seekTo(mediaItemIndex, positionMs)
+    /** Replaces the playlist and starts its first item at [startPositionMs]. */
+    @OptIn(UnstableApi::class)
+    fun setMediaSourcesAsync(mediaSources: List<MediaSource>, startPositionMs: Long) = playbackScope.launch {
+        player?.setMediaSources(mediaSources, 0, startPositionMs)
     }
 
     fun seekToDefaultPositionAsync() = playbackScope.launch {
@@ -161,7 +166,7 @@ class WallpaperPlayer(
             .build()
 
         // Factory to give on creation to enable a fallback for non standard res, possible very hi res.
-        val renderersFactory = DefaultRenderersFactory(context).apply {
+        val renderersFactory = ClipRenderersFactory(context, frameClips).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
             setEnableDecoderFallback(true) // Crucial for non-standard resolutions
         }
@@ -238,15 +243,6 @@ class WallpaperPlayer(
                         } else {
                             listener.onPlayerError(error)
                         }
-                    }
-
-                    override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
-                        super.onVideoSizeChanged(videoSize)
-                        if (videoSize.width == 0 || videoSize.height == 0) {
-                            FileLogger.w(TAG, "Ignoring invalid 0x0 video size change.")
-                            return
-                        }
-                        listener.onVideoSizeChanged(videoSize.width, videoSize.height)
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {

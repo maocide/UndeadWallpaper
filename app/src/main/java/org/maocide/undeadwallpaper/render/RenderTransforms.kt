@@ -1,7 +1,13 @@
-package org.maocide.undeadwallpaper.model
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render
 
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
 import org.maocide.undeadwallpaper.utils.ColorMathHelper
+import org.maocide.undeadwallpaper.model.ScalingMode
+import org.maocide.undeadwallpaper.model.BackdropMode
+import org.maocide.undeadwallpaper.model.VideoSettings
 
 /**
  * Consolidated, mutable state snapshot for all visual transforms consumed by GLVideoRenderer.
@@ -16,6 +22,9 @@ class RenderTransforms(
     var brightness: Float = 1.0f,
     var contrast: Float = 1.0f,
     var saturation: Float = 1.0f,
+    var temperature: Float = 0.0f,
+    var tint: Float = 0.0f,
+    var hue: Float = 0.0f,
     var flipHorizontal: Boolean = false,
     var flipVertical: Boolean = false,
     var parallaxX: Float = 0.0f,
@@ -61,6 +70,9 @@ class RenderTransforms(
             brightness = calculatedBrightness + deltas.deltaBrightness,
             contrast = settings.contrast,
             saturation = settings.saturation,
+            temperature = settings.temperature,
+            tint = settings.tint,
+            hue = settings.hue,
             flipHorizontal = settings.flipHorizontal,
             flipVertical = settings.flipVertical,
             parallaxX = parallaxX,
@@ -83,6 +95,9 @@ class RenderTransforms(
         brightness: Float,
         contrast: Float,
         saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float,
         flipHorizontal: Boolean,
         flipVertical: Boolean,
         parallaxX: Float = this.parallaxX,
@@ -99,6 +114,9 @@ class RenderTransforms(
         this.brightness = brightness
         this.contrast = contrast
         this.saturation = saturation
+        this.temperature = temperature
+        this.tint = tint
+        this.hue = hue
         this.flipHorizontal = flipHorizontal
         this.flipVertical = flipVertical
         this.parallaxX = parallaxX
@@ -118,6 +136,9 @@ class RenderTransforms(
         this.brightness = other.brightness
         this.contrast = other.contrast
         this.saturation = other.saturation
+        this.temperature = other.temperature
+        this.tint = other.tint
+        this.hue = other.hue
         this.flipHorizontal = other.flipHorizontal
         this.flipVertical = other.flipVertical
         this.parallaxX = other.parallaxX
@@ -138,6 +159,9 @@ class RenderTransforms(
             brightness = 1f,
             contrast = 1f,
             saturation = 1f,
+            temperature = 0f,
+            tint = 0f,
+            hue = 0f,
             flipHorizontal = false,
             flipVertical = false,
             parallaxX = 0f,

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import org.maocide.undeadwallpaper.BuildConfig
@@ -7,6 +10,7 @@ import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.utils.FileLogger
 import org.maocide.undeadwallpaper.utils.preventDoubleInput
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
+import org.maocide.undeadwallpaper.utils.showGated
 
 import android.content.Intent
 import android.os.Bundle
@@ -99,7 +103,7 @@ class AboutFragment : Fragment() {
                         startActivity(Intent.createChooser(intent, "Share Debug Log"))
                     }
                     .setNegativeButton("Cancel", null)
-                    .show()
+                    .showGated(BuildConfig.DEBUG)
 
             } else {
                 Toast.makeText(context, "Log file not found or empty", Toast.LENGTH_SHORT).show()

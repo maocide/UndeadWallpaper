@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -87,7 +90,7 @@ class EngineFSMTest {
         fsm.transition(EngineEvent.InitializationComplete)
 
         val effect1 = fsm.transition(EngineEvent.EnterThanatosis("Container malformed", isZeroDecoder = false))
-        assertEquals(EngineState.Thanatosis("Container malformed", isZeroDecoder = false), fsm.state)
+        assertEquals(EngineState.Thanatosis("Container malformed", isZeroDecoder = false, isReleased = false), fsm.state)
         assertTrue(effect1 is EngineEffect.StartThanatosis)
 
         // Visibility throttles playback
@@ -97,8 +100,13 @@ class EngineFSMTest {
         val effect4 = fsm.transition(EngineEvent.VisibilityChanged(isVisible = true))
         assertEquals(EngineEffect.ApplyPlayWhenReady(true), effect4)
 
+        // System restart request only restores the Thanatosis display
+        val restore = fsm.transition(EngineEvent.InitializeRequested)
+        assertEquals(EngineEffect.RestoreThanatosis("Container malformed", isZeroDecoder = false), restore)
+        assertEquals(EngineState.Thanatosis("Container malformed", isZeroDecoder = false, isReleased = false), fsm.state)
+
         // User picks video in UI -> Resurrection exit ramp
-        val effect5 = fsm.transition(EngineEvent.InitializeRequested)
+        val effect5 = fsm.transition(EngineEvent.UserVideoSelected(isVisible = true))
         assertEquals(EngineState.Initializing, fsm.state)
         assertTrue(effect5 is EngineEffect.StartInitialization)
 

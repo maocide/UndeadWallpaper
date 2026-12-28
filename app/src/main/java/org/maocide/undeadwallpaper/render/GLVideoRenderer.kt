@@ -1,17 +1,14 @@
-package org.maocide.undeadwallpaper.service
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
 
-import org.maocide.undeadwallpaper.model.BackdropMode
-import org.maocide.undeadwallpaper.model.ScalingMode
-import org.maocide.undeadwallpaper.model.RenderTransforms
+package org.maocide.undeadwallpaper.render
+
 import org.maocide.undeadwallpaper.model.VideoSettings
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
-import org.maocide.undeadwallpaper.render.AmbientBackdropLayer
-import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
-import org.maocide.undeadwallpaper.render.RenderShaders
+import org.maocide.undeadwallpaper.render.layer.AmbientBackdropLayer
 import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -50,11 +47,17 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import org.maocide.undeadwallpaper.render.layer.PreviewBadgeOverlay
+import org.maocide.undeadwallpaper.render.layer.FrameContext
+import org.maocide.undeadwallpaper.render.layer.GLLayer
+import org.maocide.undeadwallpaper.render.layer.ThanatosisOverlay
 
 class GLVideoRenderer(
     private val context: Context,
     initialPresentationTimeEnabled: Boolean,
-    private val onGlContextLost: (() -> Unit)? = null
+    private val frameClips: FrameClipRing<ClipSpec>,
+    private val onClipIdentityUnsupported: () -> Unit,
+    private val onGlContextLost: () -> Unit
 ) {
 
     private val tag: String = javaClass.simpleName
@@ -80,11 +83,6 @@ class GLVideoRenderer(
     private var videoSurfaceDeferred = CompletableDeferred<Surface?>()
     private var textureId: Int = 0
 
-    @Volatile
-    private var videoWidth = 0
-
-    @Volatile
-    private var videoHeight = 0
     private val mvpMatrix = FloatArray(16)
     private val stMatrix = FloatArray(16)
 
@@ -130,19 +128,59 @@ class GLVideoRenderer(
     // Preview watermark overlay
     @Volatile
     private var isPreview = false
-    private val badgeOverlay by lazy { PreviewBadgeOverlay(context) }
+    private val badgeOverlay = PreviewBadgeOverlay(context)
 
     // Type B Thanatosis zero-decoder fallback overlay
     @Volatile
     private var isThanatosisZeroDecoder = false
-    private val thanatosisOverlay by lazy { ThanatosisOverlay(context) }
+    private val thanatosisOverlay = ThanatosisOverlay(context)
 
     // Tier 2 Ambient Blurred Video Backdrop layer (GL_TEXTURE2)
     private val ambientBackdrop = AmbientBackdropLayer()
     private var isViewportOccluded = false
 
-    fun setAmbientBackdrop(bitmap: Bitmap?) {
-        ambientBackdrop.setBitmap(bitmap)
+    // Draw order: underlays, the video quad (not a layer), then overlays. The badge stays last.
+    private val underlays: Array<GLLayer> = arrayOf(ambientBackdrop)
+    private val overlays: Array<GLLayer> = arrayOf(thanatosisOverlay, badgeOverlay)
+
+    // Shared per-frame inputs for the layers, refilled in place by drawFrame(). GL thread only.
+    private val frame = FrameContext()
+
+    // Clip state (GL thread only). Each frame names its own clip through [frameClips]; everything drawn
+    // is derived from that clip plus the latest live inputs, so no other thread decides what is shown.
+    private var activeClip: ClipSpec? = null
+    private var appliedSettings: VideoSettings? = null
+    private var appliedBackdrop: Bitmap? = null
+    private var videoWidth = 0
+    private var videoHeight = 0
+    private val transforms = RenderTransforms()
+
+    /** Used only while frames can't be identified, and before the first frame of a surface. */
+    @Volatile
+    private var fallbackClip: ClipSpec? = null
+
+    private val liveInputs = LiveInputsMailbox()
+
+    /** Sets the clip to draw when the frame itself can't tell (see [FrameClipRing.State]). */
+    fun setFallbackClip(clip: ClipSpec) {
+        fallbackClip = clip
+    }
+
+    /** Main thread only. */
+    fun setLumaScale(lumaScale: Float) {
+        liveInputs.publishLumaScale(lumaScale)
+    }
+
+    /** Main thread only. */
+    fun publishKineticDeltas(deltas: KineticDeltas) {
+        liveInputs.publishDeltas(deltas)
+    }
+
+    /** Main thread only. Redraws even while the video is paused. */
+    fun setParallaxOffset(xOffsetFromCenter: Float) {
+        if (liveInputs.parallaxX == xOffsetFromCenter) return
+        liveInputs.publishParallax(xOffsetFromCenter)
+        requestRender()
     }
 
     fun setThanatosisZeroDecoder(enabled: Boolean) {
@@ -159,9 +197,9 @@ class GLVideoRenderer(
     private var maTextureHandle = 0
     private var muMVPMatrixHandle = 0
     private var muSTMatrixHandle = 0
-    private var muBrightnessHandle = 0
-    private var muContrastHandle = 0
-    private var muSaturationHandle = 0
+    private var muColorMatrixHandle = 0
+    private var muColorOffsetHandle = 0
+
 
     private val triangleVerticesData = floatArrayOf(
         -1.0f, -1.0f, 0f, 0f, 0f,
@@ -171,24 +209,10 @@ class GLVideoRenderer(
     )
     private var triangleVertices: FloatBuffer
 
-    // Triple-Buffer Mailbox for thread-safe lock-free transform handoff (0 GC allocations)
-    // Producer state & write buffer (Service / Main thread only)
-    private val producerState = RenderTransforms()
-    private var baseSettings: VideoSettings? = null
-    private var baseEffectiveLumaScale: Float = 1.0f
-    private var writeBuffer = RenderTransforms()
-    private val sharedMailbox = AtomicReference(RenderTransforms())
-
-    // Consumer state (GL Render thread only)
-    private var readBuffer = RenderTransforms()
-
-    @Volatile
-    private var hasNewTransforms = false
-
     @Volatile
     private var surfaceDrawTimestamp: Long = 0L
 
-    @Volatile
+    // GL thread only
     private var isPendingMatrixUpdate = false
 
     init {
@@ -200,113 +224,6 @@ class GLVideoRenderer(
 
     fun getSurfaceDrawTimestamp(): Long {
         return surfaceDrawTimestamp
-    }
-
-    /**
-     * Publishes a consolidated transform snapshot atomically into the Triple-Buffer Mailbox.
-     * Operates lock-free on the Producer thread with 0 heap allocations.
-     */
-    fun publishTransforms(
-        scalingMode: ScalingMode,
-        translateX: Float,
-        translateY: Float,
-        zoom: Float,
-        rotation: Float,
-        brightness: Float,
-        contrast: Float,
-        saturation: Float,
-        flipHorizontal: Boolean,
-        flipVertical: Boolean,
-        parallaxX: Float = producerState.parallaxX,
-        backdropMode: BackdropMode,
-        clearR: Float,
-        clearG: Float,
-        clearB: Float
-    ) {
-        baseSettings = null
-        producerState.set(
-            scalingMode = scalingMode,
-            translateX = translateX,
-            translateY = translateY,
-            zoom = zoom,
-            rotation = rotation,
-            brightness = brightness,
-            contrast = contrast,
-            saturation = saturation,
-            flipHorizontal = flipHorizontal,
-            flipVertical = flipVertical,
-            parallaxX = parallaxX,
-            backdropMode = backdropMode,
-            clearR = clearR,
-            clearG = clearG,
-            clearB = clearB
-        )
-        commitProducerState()
-    }
-
-    /**
-     * Publishes a synthesized transform snapshot combining base video settings, physical
-     * kinetic offsets, and display luma scaling atomically into the Triple-Buffer Mailbox.
-     * Operates lock-free on the Producer thread with 0 heap allocations.
-     */
-    fun publishTransforms(
-        settings: VideoSettings,
-        deltas: KineticDeltas,
-        effectiveLumaScale: Float,
-        parallaxX: Float = producerState.parallaxX
-    ) {
-        baseSettings = settings
-        baseEffectiveLumaScale = effectiveLumaScale
-        producerState.synthesize(
-            settings = settings,
-            deltas = deltas,
-            effectiveLumaScale = effectiveLumaScale,
-            parallaxX = parallaxX
-        )
-        commitProducerState()
-    }
-
-    /**
-     * Re-synthesizes kinetic deltas against the last verified [VideoSettings] snapshot
-     * pushed via [publishTransforms], locking in 0 heap allocations and 0 Keystore/prefs IPC
-     * during 60-120Hz Choreographer animation ticks.
-     */
-    fun publishKineticDeltas(deltas: KineticDeltas) {
-        val settings = baseSettings ?: return
-        producerState.synthesize(
-            settings = settings,
-            deltas = deltas,
-            effectiveLumaScale = baseEffectiveLumaScale,
-            parallaxX = producerState.parallaxX
-        )
-        commitProducerState()
-    }
-
-    fun setParallaxOffset(xOffsetFromCenter: Float) {
-        if (producerState.parallaxX != xOffsetFromCenter) {
-            producerState.parallaxX = xOffsetFromCenter
-            commitProducerState()
-            if (!isTransitioning) {
-                requestRender() // Force a draw even if paused!
-            }
-        }
-    }
-
-    private fun commitProducerState() {
-        writeBuffer.copyFrom(producerState)
-        writeBuffer = sharedMailbox.getAndSet(writeBuffer)
-        hasNewTransforms = true
-    }
-
-    /**
-     * Latches the latest mailbox buffer exclusively for rendering on the GL thread.
-     */
-    private fun latchTransforms(): RenderTransforms {
-        if (hasNewTransforms) {
-            hasNewTransforms = false
-            readBuffer = sharedMailbox.getAndSet(readBuffer)
-        }
-        return readBuffer
     }
 
     fun onSurfaceCreated(holder: SurfaceHolder) {
@@ -411,14 +328,6 @@ class GLVideoRenderer(
         FileLogger.i(tag, "Surface Changed: Viewport=${width}x${height}, LogicalScreen=${screenWidth}x${screenHeight}")
     }
 
-    fun setVideoSize(width: Int, height: Int) {
-        if (videoWidth != width || videoHeight != height) {
-            videoWidth = width
-            videoHeight = height
-            isPendingMatrixUpdate = true
-        }
-    }
-
     suspend fun waitForVideoSurface(): Surface? {
         return videoSurfaceDeferred.await()
     }
@@ -468,11 +377,10 @@ class GLVideoRenderer(
                     viewportChanged = false
                 }
 
-                if (hasNewTransforms) {
-                    latchTransforms()
-                    isPendingMatrixUpdate = true
-                    isMainProgramStateDirty = true
+                if (!isThanatosisZeroDecoder) {
+                    selectActiveClip(videoFrameTimestampNs)
                 }
+                applyActiveClip()
 
                 if (isPendingMatrixUpdate) {
                     updateMatrix()
@@ -505,7 +413,7 @@ class GLVideoRenderer(
                         if (error == EGL11.EGL_CONTEXT_LOST || error == EGL11.EGL_BAD_SURFACE || error == EGL11.EGL_BAD_NATIVE_WINDOW || error == EGL11.EGL_BAD_ALLOC) {
                             FileLogger.e(tag, "GL Context/Surface Lost! (Error: $error) triggering re-init.")
                             needsReinit = true
-                            onGlContextLost?.invoke()
+                            onGlContextLost()
                         } else {
                             FileLogger.w(tag, "eglSwapBuffers failed: $error")
                         }
@@ -525,30 +433,89 @@ class GLVideoRenderer(
         }
     }
 
+    /** Picks the clip that the frame in the texture belongs to. */
+    private fun selectActiveClip(frameTimestampNs: Long) {
+        val stateBefore = frameClips.state
+        val frameClip = frameClips.resolve(frameTimestampNs)
+        val state = frameClips.state
+
+        if (frameClip != null) {
+            activeClip = frameClip
+        } else if (activeClip == null || state != FrameClipRing.State.EXACT) {
+            activeClip = fallbackClip
+        }
+
+        if (state != stateBefore) {
+            FileLogger.i(tag, "Frame clip identity: $state")
+            if (state == FrameClipRing.State.UNSUPPORTED) onClipIdentityUnsupported()
+        }
+    }
+
+    /** Recomputes the transforms when the clip, its settings, its size or the live inputs changed. */
+    private fun applyActiveClip() {
+        val hasNewInputs = liveInputs.acquire()
+        val clip = activeClip ?: return
+
+        val settings = clip.settings
+        val streamSize = clip.streamSize
+        val width = streamSize?.width ?: settings.width ?: 0
+        val height = streamSize?.height ?: settings.height ?: 0
+
+        if (hasNewInputs || settings !== appliedSettings || width != videoWidth || height != videoHeight) {
+            appliedSettings = settings
+            videoWidth = width
+            videoHeight = height
+            val inputs = liveInputs.current
+            transforms.synthesize(
+                settings = settings,
+                deltas = inputs.deltas,
+                effectiveLumaScale = inputs.lumaScale,
+                parallaxX = inputs.parallaxX
+            )
+            isPendingMatrixUpdate = true
+        }
+
+        val backdrop = clip.backdrop
+        if (backdrop !== appliedBackdrop) {
+            appliedBackdrop = backdrop
+            ambientBackdrop.setBitmap(backdrop)
+        }
+    }
+
     private fun drawFrame() {
         if (isMainProgramStateDirty) {
             val calFactor = ColorMathHelper.computeCalibrationAttenuation(hardwareCalibrationOffset)
             GLES20.glClearColor(
-                readBuffer.clearR * calFactor,
-                readBuffer.clearG * calFactor,
-                readBuffer.clearB * calFactor,
+                transforms.clearR * calFactor,
+                transforms.clearG * calFactor,
+                transforms.clearB * calFactor,
                 1.0f
             )
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
-        if (!isThanatosisZeroDecoder && !isViewportOccluded && readBuffer.backdropMode == BackdropMode.AMBIENT_BLUR) {
-            ambientBackdrop.draw(
-                viewportWidth = viewportWidth,
-                viewportHeight = viewportHeight,
-                brightness = readBuffer.brightness,
-                contrast = readBuffer.contrast,
-                saturation = readBuffer.saturation,
-                hardwareCalibrationOffset = hardwareCalibrationOffset,
-                baseProgramId = programId
+        if (frame.updateColorGrade(
+                brightness = transforms.brightness,
+                contrast = transforms.contrast,
+                saturation = transforms.saturation,
+                temperature = transforms.temperature,
+                tint = transforms.tint,
+                hue = transforms.hue
             )
+        ) {
             isMainProgramStateDirty = true
         }
+
+        frame.viewportWidth = viewportWidth
+        frame.viewportHeight = viewportHeight
+        frame.baseProgramId = programId
+        frame.hardwareCalibrationOffset = hardwareCalibrationOffset
+        frame.backdropMode = transforms.backdropMode
+        frame.isViewportOccluded = isViewportOccluded
+        frame.isZeroDecoder = isThanatosisZeroDecoder
+        frame.isPreview = isPreview
+
+        drawLayers(underlays)
 
         if (isMainProgramStateDirty) {
             GLES20.glUseProgram(programId)
@@ -562,9 +529,8 @@ class GLVideoRenderer(
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
 
             GLES20.glUniformMatrix4fv(muMVPMatrixHandle, 1, false, mvpMatrix, 0)
-            GLES20.glUniform1f(muBrightnessHandle, readBuffer.brightness)
-            GLES20.glUniform1f(muContrastHandle, readBuffer.contrast)
-            GLES20.glUniform1f(muSaturationHandle, readBuffer.saturation)
+            GLES20.glUniformMatrix3fv(muColorMatrixHandle, 1, false, frame.colorMatrix, 0)
+            GLES20.glUniform3fv(muColorOffsetHandle, 1, frame.colorOffset, 0)
 
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             if (textureId != 0 && !isThanatosisZeroDecoder) {
@@ -578,14 +544,17 @@ class GLVideoRenderer(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
 
-        if (isThanatosisZeroDecoder) {
-            thanatosisOverlay.draw(viewportWidth, viewportHeight, programId)
-            isMainProgramStateDirty = true
-        }
+        drawLayers(overlays)
+    }
 
-        if (isPreview) {
-            badgeOverlay.draw(viewportWidth, viewportHeight, programId)
-            isMainProgramStateDirty = true
+    /** Draws the active layers in order. A layer leaves GL state changed, so the video pass rebinds. */
+    private fun drawLayers(layers: Array<GLLayer>) {
+        for (i in layers.indices) {
+            val layer = layers[i]
+            if (layer.isActive(frame)) {
+                layer.draw(frame)
+                isMainProgramStateDirty = true
+            }
         }
     }
 
@@ -604,7 +573,7 @@ class GLVideoRenderer(
             viewportHeight = viewportHeight,
             logicalScreenWidth = screenWidth,
             logicalScreenHeight = screenHeight,
-            transforms = readBuffer,
+            transforms = transforms,
             hardwareCalibrationOffset = hardwareCalibrationOffset,
             scratchProjectionMatrix = projectionMatrix,
             scratchViewMatrix = viewMatrix
@@ -616,7 +585,7 @@ class GLVideoRenderer(
             viewportHeight = viewportHeight,
             logicalScreenWidth = screenWidth,
             logicalScreenHeight = screenHeight,
-            transforms = readBuffer,
+            transforms = transforms,
             hardwareCalibrationOffset = hardwareCalibrationOffset
         )
     }
@@ -753,6 +722,7 @@ class GLVideoRenderer(
         surfaceTexture!!.setOnFrameAvailableListener {
             renderSignal.trySend(Unit)
         }
+        frameClips.onNewSurface()
         videoSurface = Surface(surfaceTexture)
         videoSurfaceDeferred.complete(videoSurface)
 
@@ -762,9 +732,8 @@ class GLVideoRenderer(
         maTextureHandle = GLES20.glGetAttribLocation(programId, "aTextureCoord")
         muMVPMatrixHandle = GLES20.glGetUniformLocation(programId, "uMVPMatrix")
         muSTMatrixHandle = GLES20.glGetUniformLocation(programId, "uSTMatrix")
-        muBrightnessHandle = GLES20.glGetUniformLocation(programId, "uBrightness")
-        muContrastHandle = GLES20.glGetUniformLocation(programId, "uContrast")
-        muSaturationHandle = GLES20.glGetUniformLocation(programId, "uSaturation")
+        muColorMatrixHandle = GLES20.glGetUniformLocation(programId, "uColorMatrix")
+        muColorOffsetHandle = GLES20.glGetUniformLocation(programId, "uColorOffset")
 
         val sTextureHandle = GLES20.glGetUniformLocation(programId, "sTexture")
         GLES20.glUseProgram(programId)
@@ -796,9 +765,8 @@ class GLVideoRenderer(
     }
 
     private fun releaseGL() {
-        ambientBackdrop.release(recycleBitmaps = true)
-        badgeOverlay.release()
-        thanatosisOverlay.release()
+        for (i in underlays.indices) underlays[i].release()
+        for (i in overlays.indices) overlays[i].release()
 
         if (eglDisplay !== EGL10.EGL_NO_DISPLAY) {
             if (vertexBufferId != 0) {

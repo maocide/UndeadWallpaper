@@ -1,4 +1,7 @@
-package org.maocide.undeadwallpaper.service
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render.layer
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -17,7 +20,7 @@ import java.nio.FloatBuffer
  * Used during Type B Thanatosis when hardware video decoders (MediaCodec) are starved or exhausted,
  * rendering the quarantine warning with ZERO MediaCodec allocations.
  */
-class ThanatosisOverlay(private val context: Context) {
+class ThanatosisOverlay(private val context: Context) : GLLayer {
     private val tag: String = javaClass.simpleName
 
     private var programId = 0
@@ -52,7 +55,7 @@ class ThanatosisOverlay(private val context: Context) {
         }
     """.trimIndent()
 
-    fun initGL(baseProgramId: Int = 0) {
+    fun initGL(baseProgramId: Int) {
         if (textureId != 0) return
 
         try {
@@ -119,7 +122,13 @@ class ThanatosisOverlay(private val context: Context) {
         }
     }
 
-    fun draw(viewportWidth: Int, viewportHeight: Int, baseProgramId: Int) {
+    /** Only in Type B Thanatosis, where the static frame replaces the video. */
+    override fun isActive(frame: FrameContext): Boolean = frame.isZeroDecoder
+
+    override fun draw(frame: FrameContext) {
+        val viewportWidth = frame.viewportWidth
+        val viewportHeight = frame.viewportHeight
+        val baseProgramId = frame.baseProgramId
         if (textureId == 0) {
             initGL(baseProgramId)
         }
@@ -184,7 +193,7 @@ class ThanatosisOverlay(private val context: Context) {
         }
     }
 
-    fun release() {
+    override fun release() {
         if (textureId != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
             textureId = 0

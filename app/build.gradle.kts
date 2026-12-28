@@ -12,15 +12,17 @@ android {
         applicationId = "org.maocide.undeadwallpaper"
         minSdk = 31
         targetSdk = 37
-        versionCode = 90
-        versionName = "1.5.1"
+        versionCode = 94
+        versionName = "1.5.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Dynamically compute the size of the default asset to prevent manual mismatch errors
         val defaultAssetFile = file("src/main/res/raw/zombillie_default.mp4")
-        val assetSize = if (defaultAssetFile.exists()) defaultAssetFile.length() else 0L
-        buildConfigField("Long", "DEFAULT_ASSET_SIZE", "${assetSize}L")
+        require(defaultAssetFile.isFile && defaultAssetFile.length() > 0) {
+            "Default asset missing or empty: $defaultAssetFile"
+        }
+        buildConfigField("Long", "DEFAULT_ASSET_SIZE", "${defaultAssetFile.length()}L")
     }
 
     buildTypes {
@@ -45,13 +47,16 @@ android {
         viewBinding = true
         buildConfig = true
     }
+    packaging {
+        resources {
+            // kotlinx-coroutines debug-agent probes: only used when a debugger attaches the agent.
+            excludes += "DebugProbesKt.bin"
+        }
+    }
 }
 
 dependencies {
     implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.exoplayer.dash)
-    implementation(libs.androidx.media3.ui)
-    implementation(libs.androidx.media3.ui.compose)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -64,6 +69,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.recyclerview)
+
+    constraints {
+        // Transitive only (core/appcompat). Held at the version 1.5.3 was soaked with.
+        implementation(libs.androidx.collection)
+    }
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

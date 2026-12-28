@@ -54,6 +54,9 @@
     <string name="brightness">Brilho</string>
     <string name="contrast">Contraste</string>
     <string name="saturation">Saturação</string>
+    <string name="temperature">Temperatura</string>
+    <string name="tint">Tonalidade</string>
+    <string name="hue">Matiz</string>
     <string name="reset">Redefinir</string>
     <string name="reset_all">Redefinir tudo</string>
     <string name="rotation">Rotação</string>
