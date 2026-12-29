@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import android.os.SystemClock
@@ -72,15 +75,11 @@ class ThemeSettingsController(
         lastPickedAccentColor = initialSettings.customAccentColor
 
         val seenThemeEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_THEME)
-        if (AccordionController.shouldShowNewBadge(seenThemeEpoch, PreferencesManager.FEATURE_EPOCH_VIDEO_THEME)) {
-            binding.badgeNewThemeTab.visibility = View.VISIBLE
-            binding.badgeNewThemeTab.alpha = 1f
-            binding.badgeNewThemeTab.scaleX = 1f
-            binding.badgeNewThemeTab.scaleY = 1f
-            binding.badgeNewThemeTab.rotation = AccordionController.computeRandomStampRotation()
-        } else {
-            binding.badgeNewThemeTab.visibility = View.GONE
-        }
+        AccordionController.applyNewBadgeState(
+            badge = binding.badgeNewThemeTab,
+            visible = AccordionController.shouldShowNewBadge(seenThemeEpoch, PreferencesManager.FEATURE_EPOCH_VIDEO_THEME),
+            animateDismiss = false
+        )
 
         setupBackdropControls()
         setupAccentControls()
@@ -156,20 +155,11 @@ class ThemeSettingsController(
                 PreferencesManager.FEATURE_EPOCH_VIDEO_THEME
             )
         }
-        val badge = binding.badgeNewThemeTab
-        if (badge.visibility == View.VISIBLE) {
-            if (animate) {
-                badge.animate()
-                    .alpha(0f)
-                    .scaleX(0.7f)
-                    .scaleY(0.7f)
-                    .setDuration(AccordionController.ANIMATION_DURATION_MS)
-                    .withEndAction { badge.visibility = View.GONE }
-                    .start()
-            } else {
-                badge.visibility = View.GONE
-            }
-        }
+        AccordionController.applyNewBadgeState(
+            badge = binding.badgeNewThemeTab,
+            visible = false,
+            animateDismiss = animate
+        )
     }
 
     fun cleanup() {

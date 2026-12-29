@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.data
 
 import org.maocide.undeadwallpaper.R
@@ -79,7 +82,7 @@ class VideoFileManager(
             }
 
             // Validate extracted size against compile-time bundled asset size
-            if (BuildConfig.DEFAULT_ASSET_SIZE > 0 && outputFile.length() != BuildConfig.DEFAULT_ASSET_SIZE) {
+            if (outputFile.length() != BuildConfig.DEFAULT_ASSET_SIZE) {
                 FileLogger.e(tag, "Default asset corrupt.")
                 outputFile.delete()
                 return null
@@ -390,7 +393,7 @@ class VideoFileManager(
                     // Verify if it is the legacy default file, check size
                     val defaultFileName = context.getString(org.maocide.undeadwallpaper.R.string.default_video_filename)
                     if (setting.fileName == defaultFileName) {
-                        if (BuildConfig.DEFAULT_ASSET_SIZE > 0 && file.length() != BuildConfig.DEFAULT_ASSET_SIZE) {
+                        if (file.length() != BuildConfig.DEFAULT_ASSET_SIZE) {
                             FileLogger.e(tag, "File is corrupted, deleting video ${file.name}")
                             file.delete()
                             evictCachedThumbnail(file.name)

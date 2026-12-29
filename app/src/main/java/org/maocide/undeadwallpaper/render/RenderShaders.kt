@@ -1,16 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.render
 
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.opengl.GLES20
+import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
-import kotlin.math.abs
 
 /**
  * Single Source of Truth for OpenGL ES 2.0 shaders and 2D canvas color grading.
  *
- * Unifies the Rec. 709 saturation weighting, mid-gray contrast curve, and brightness
- * formulas across both hardware GL fragment shaders and Android View ColorMatrix filters.
+ * Both hardware GL fragment shaders and Android View ColorMatrix filters consume the exact
+ * CPU-precomputed affine `uColorMatrix * rgb + uColorOffset` transform from [ColorMathHelper].
  */
 object RenderShaders {
 
@@ -33,18 +36,11 @@ object RenderShaders {
         precision mediump float;
         varying vec2 vTextureCoord;
         uniform samplerExternalOES sTexture;
-        uniform float uBrightness;
-        uniform float uContrast;
-        uniform float uSaturation;
-        const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+        uniform mat3 uColorMatrix;
+        uniform vec3 uColorOffset;
         void main() {
           vec4 color = texture2D(sTexture, vTextureCoord);
-          vec3 rgb = color.rgb;
-          float luma = dot(rgb, lumaWeights);
-          rgb = mix(vec3(luma), rgb, uSaturation);
-          rgb = (rgb - 0.5) * uContrast + 0.5;
-          rgb += (uBrightness - 1.0) * 0.5;
-          gl_FragColor = vec4(rgb, color.a);
+          gl_FragColor = vec4(uColorMatrix * color.rgb + uColorOffset, color.a);
         }
     """
 
@@ -63,18 +59,11 @@ object RenderShaders {
         precision mediump float;
         varying vec2 vTextureCoord;
         uniform sampler2D uTexture;
-        uniform float uBrightness;
-        uniform float uContrast;
-        uniform float uSaturation;
-        const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+        uniform mat3 uColorMatrix;
+        uniform vec3 uColorOffset;
         void main() {
           vec4 color = texture2D(uTexture, vTextureCoord);
-          vec3 rgb = color.rgb;
-          float luma = dot(rgb, lumaWeights);
-          rgb = mix(vec3(luma), rgb, uSaturation);
-          rgb = (rgb - 0.5) * uContrast + 0.5;
-          rgb += (uBrightness - 1.0) * 0.5;
-          gl_FragColor = vec4(rgb, color.a);
+          gl_FragColor = vec4(uColorMatrix * color.rgb + uColorOffset, color.a);
         }
     """
 
@@ -140,12 +129,8 @@ object RenderShaders {
     /**
      * 2D Android [ColorMatrixColorFilter] analytical equivalent of the GL fragment shader.
      *
-     * Mathematically mirrors:
-     * 1. Rec. 709 saturation luma weights (0.2126, 0.7152, 0.0722).
-     * 2. Mid-gray contrast expansion: (rgb - 0.5) * contrast + 0.5.
-     * 3. Brightness level shift: (brightness - 1.0) * 0.5.
-     *
-     * Net RGB offset in 8-bit space: 0.5 * (brightness - contrast) * 255.0.
+     * Delegates directly to [ColorMathHelper.computeColorGrade] and embeds its column-major 3x3
+     * matrix + RGB offset into Android's row-major 4x5 [ColorMatrix].
      *
      * Returns null if brightness, contrast, and saturation are all at identity (1.0),
      * completely bypassing heap allocations in standard rendering.
@@ -153,39 +138,29 @@ object RenderShaders {
     fun createColorFilter(
         brightness: Float,
         contrast: Float,
-        saturation: Float
+        saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float
     ): ColorMatrixColorFilter? {
-        val hasBrightness = abs(brightness - 1.0f) > 0.001f
-        val hasContrast = abs(contrast - 1.0f) > 0.001f
-        val hasSaturation = abs(saturation - 1.0f) > 0.001f
-
-        if (!hasBrightness && !hasContrast && !hasSaturation) {
+        if (!ColorMathHelper.hasColorGrading(brightness, contrast, saturation, temperature, tint, hue)) {
             return null
         }
 
-        val satMatrix = ColorMatrix()
-        if (hasSaturation) {
-            satMatrix.setSaturation(saturation)
-        }
+        val m = FloatArray(9)
+        val o = FloatArray(3)
+        ColorMathHelper.computeColorGrade(brightness, contrast, saturation, temperature, tint, hue, m, o)
 
-        return if (hasBrightness || hasContrast) {
-            val scale = contrast
-            val offset = 0.5f * (brightness - contrast) * 255.0f
-            val cbMatrix = ColorMatrix(
-                floatArrayOf(
-                    scale, 0f, 0f, 0f, offset,
-                    0f, scale, 0f, 0f, offset,
-                    0f, 0f, scale, 0f, offset,
-                    0f, 0f, 0f, 1f, 0f
-                )
+        // Android ColorMatrix is row-major 4x5; computeColorGrade outputs column-major 3x3
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                m[0], m[3], m[6], 0f, o[0] * 255.0f,
+                m[1], m[4], m[7], 0f, o[1] * 255.0f,
+                m[2], m[5], m[8], 0f, o[2] * 255.0f,
+                0f, 0f, 0f, 1f, 0f
             )
-            if (hasSaturation) {
-                cbMatrix.preConcat(satMatrix)
-            }
-            ColorMatrixColorFilter(cbMatrix)
-        } else {
-            ColorMatrixColorFilter(satMatrix)
-        }
+        )
+        return ColorMatrixColorFilter(matrix)
     }
 }
 

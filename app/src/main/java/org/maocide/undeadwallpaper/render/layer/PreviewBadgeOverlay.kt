@@ -1,4 +1,7 @@
-package org.maocide.undeadwallpaper.service
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render.layer
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -24,7 +27,7 @@ import kotlin.random.Random
  * Self-contained GL pipeline using GL_TEXTURE1 to eliminate texture unit contention
  * with the external video sampler on GL_TEXTURE0.
  */
-class PreviewBadgeOverlay(private val context: Context) {
+class PreviewBadgeOverlay(private val context: Context) : GLLayer {
     private val tag: String = javaClass.simpleName
 
     @Volatile
@@ -81,7 +84,7 @@ class PreviewBadgeOverlay(private val context: Context) {
         )
     }
 
-    fun initGL(baseProgramId: Int = 0) {
+    fun initGL(baseProgramId: Int) {
         if (textureId != 0) return
 
         try {
@@ -149,7 +152,13 @@ class PreviewBadgeOverlay(private val context: Context) {
         }
     }
 
-    fun draw(viewportWidth: Int, viewportHeight: Int, baseProgramId: Int) {
+    /** Only in the system wallpaper preview. */
+    override fun isActive(frame: FrameContext): Boolean = frame.isPreview
+
+    override fun draw(frame: FrameContext) {
+        val viewportWidth = frame.viewportWidth
+        val viewportHeight = frame.viewportHeight
+        val baseProgramId = frame.baseProgramId
         if (textureId == 0) {
             initGL(baseProgramId)
         }
@@ -199,7 +208,7 @@ class PreviewBadgeOverlay(private val context: Context) {
         GLES20.glUseProgram(baseProgramId)
     }
 
-    fun release() {
+    override fun release() {
         if (textureId != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
             textureId = 0

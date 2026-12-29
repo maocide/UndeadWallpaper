@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import org.maocide.undeadwallpaper.BuildConfig
@@ -20,6 +23,8 @@ import android.net.Uri
 import android.view.KeyEvent
 import android.view.MotionEvent
 import org.maocide.undeadwallpaper.utils.FileLogger
+import org.maocide.undeadwallpaper.utils.InputGateDispatcher
+import org.maocide.undeadwallpaper.utils.blockKeyboardFocus
 import org.maocide.undeadwallpaper.utils.SafeKeyDebouncer
 import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
 import java.io.File
@@ -50,6 +55,7 @@ class MainActivity : AppCompatActivity() {
 
     private val sharedViewModel: SettingsViewModel by viewModels()
     private val keyDebouncer = SafeKeyDebouncer(debounceMs = 300L)
+    private val inputGate = InputGateDispatcher(BuildConfig.DEBUG) { window.decorView.display?.displayId }
 
     private lateinit var tombstoneController: TombstoneController
 
@@ -60,6 +66,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         window.setHideOverlayWindows(true)
+        window.blockKeyboardFocus(BuildConfig.DEBUG)
 
         setSupportActionBar(binding.toolbar)
 
@@ -120,8 +127,30 @@ class MainActivity : AppCompatActivity() {
         checkDisplayConfinement()
     }
 
+    // A task moved to another display without recreation (e.g. `am display move-stack` onto a
+    // scrcpy --new-display) skips onResume, but always loses top-resumed state and window focus.
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        checkDisplayConfinement()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        checkDisplayConfinement()
+    }
+
+    /**
+     * The window's display follows a task move; the context display is the launch display.
+     * Unknown display = [Display.INVALID_DISPLAY], which every caller treats as confined.
+     */
+    private fun currentDisplayId(): Int =
+        window.decorView.display?.displayId
+            ?: display?.displayId
+            ?: Display.INVALID_DISPLAY
+
     private fun checkDisplayConfinement() {
-        val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
+        if (isFinishing) return
+        val currentDisplayId = currentDisplayId()
 
         if (currentDisplayId != Display.DEFAULT_DISPLAY) {
             if (BuildConfig.DEBUG) {
@@ -148,9 +177,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchWallpaperPicker() {
-        val currentDisplayId = display?.displayId ?: Display.DEFAULT_DISPLAY
-
-        if (currentDisplayId != Display.DEFAULT_DISPLAY) {
+        if (currentDisplayId() != Display.DEFAULT_DISPLAY) {
             Toast.makeText(
                 this@MainActivity,
                 getString(R.string.error_device_not_supported),
@@ -198,7 +225,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val intent = Intent(Intent.ACTION_VIEW).apply {
                         data =
-                            "https://github.com/maocide/UndeadWallpaper/blob/master/FAQ.md".toUri()
+                            "https://maocide.github.io/UndeadWallpaper/faq.html".toUri()
                     }
                     startActivity(intent)
                 } catch (e: Exception) {
@@ -233,21 +260,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        // Suppress touch input while window is obscured by system overlays
-        if ((ev.flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0) {
-            return true
-        }
-        return super.dispatchTouchEvent(ev)
-    }
+    // Touch-only input gate (InputGate): built-in touchscreen only, obscured / injected / mouse dropped
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
+        inputGate.dispatchTouch(ev) { super.dispatchTouchEvent(it) }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Drop throttled action keys (Back, Enter, Dpad Center, Media) or machine-gun repeats
-        if (keyDebouncer.shouldDropKeyEvent(event)) {
-            return true
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
+        inputGate.dispatchNonTouchMotion(ev) { super.dispatchGenericMotionEvent(it) }
+
+    override fun dispatchTrackballEvent(ev: MotionEvent): Boolean =
+        inputGate.dispatchNonTouchMotion(ev) { super.dispatchTrackballEvent(it) }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        inputGate.dispatchKey(event, currentFocus) {
+            // Drop throttled action keys (Back) or machine-gun repeats
+            keyDebouncer.shouldDropKeyEvent(it) || super.dispatchKeyEvent(it)
         }
-        return super.dispatchKeyEvent(event)
-    }
 
     override fun onPause() {
         super.onPause()

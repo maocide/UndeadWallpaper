@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui.preview
 
 import android.animation.Animator
@@ -24,11 +27,12 @@ import com.google.android.material.card.MaterialCardView
 import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.model.BackdropMode
-import org.maocide.undeadwallpaper.model.RenderTransforms
+import org.maocide.undeadwallpaper.render.RenderTransforms
 import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 import org.maocide.undeadwallpaper.render.RenderShaders
 import org.maocide.undeadwallpaper.utils.DisplayGeometryHelper
+import org.maocide.undeadwallpaper.utils.denyAccessibilityActions
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -80,6 +84,9 @@ class PreviewPeekController(
         val brightness: Float,
         val contrast: Float,
         val saturation: Float,
+        val temperature: Float,
+        val tint: Float,
+        val hue: Float,
         val backdropMode: BackdropMode,
         val backdropColor: Int
     )
@@ -91,6 +98,8 @@ class PreviewPeekController(
         parallaxBadge.visibility = if (isParallaxEnabled) View.VISIBLE else View.GONE
 
         previewContainer.filterTouchesWhenObscured = true
+        previewContainer.denyAccessibilityActions(BuildConfig.DEBUG)
+        overlayContainer.denyAccessibilityActions(BuildConfig.DEBUG)
         previewContainer.setOnTouchListener { v, event ->
             val flags = event.flags
             if ((flags and MotionEvent.FLAG_WINDOW_IS_OBSCURED) != 0 ||
@@ -132,7 +141,7 @@ class PreviewPeekController(
             }
         }
 
-        // Accessibility click support (e.g. TalkBack / keyboard navigation)
+        // performClick() target for the touch path above; accessibility actions are denied
         previewContainer.setOnClickListener {
             if (isShowing) {
                 hidePeek()
@@ -180,8 +189,8 @@ class PreviewPeekController(
         sourceAmbientBg.setImageBitmap(ambientBitmap)
         peekAmbientBg.setImageBitmap(ambientBitmap)
         lastParams?.let { params ->
-            applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation)
-            applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation)
+            applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation, params.temperature, params.tint, params.hue)
+            applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation, params.temperature, params.tint, params.hue)
         }
     }
 
@@ -197,6 +206,9 @@ class PreviewPeekController(
         brightness: Float,
         contrast: Float,
         saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float,
         backdropMode: BackdropMode,
         backdropColor: Int
     ) {
@@ -211,6 +223,9 @@ class PreviewPeekController(
             brightness = brightness,
             contrast = contrast,
             saturation = saturation,
+            temperature = temperature,
+            tint = tint,
+            hue = hue,
             backdropMode = backdropMode,
             backdropColor = backdropColor
         )
@@ -237,8 +252,8 @@ class PreviewPeekController(
         }
 
         // Synchronize color grading across both ambient backdrop layers
-        applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation)
-        applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation)
+        applyColorFilter(sourceAmbientBg, params.brightness, params.contrast, params.saturation, params.temperature, params.tint, params.hue)
+        applyColorFilter(peekAmbientBg, params.brightness, params.contrast, params.saturation, params.temperature, params.tint, params.hue)
 
         // Synchronize lightbox peek thumbnail
         peekThumbnail.setImageBitmap(bmp)
@@ -272,7 +287,7 @@ class PreviewPeekController(
             positionY = params.positionY
         )
         targetView.imageMatrix = matrix
-        applyColorFilter(targetView, params.brightness, params.contrast, params.saturation)
+        applyColorFilter(targetView, params.brightness, params.contrast, params.saturation, params.temperature, params.tint, params.hue)
     }
 
     fun showPeek() {
@@ -457,8 +472,16 @@ class PreviewPeekController(
          * Color grading filter matching GL Fragment shader.
          * Delegated directly to RenderShaders.createColorFilter().
          */
-        fun applyColorFilter(imageView: ImageView, brightness: Float, contrast: Float, saturation: Float) {
-            imageView.colorFilter = RenderShaders.createColorFilter(brightness, contrast, saturation)
+        fun applyColorFilter(
+            imageView: ImageView,
+            brightness: Float,
+            contrast: Float,
+            saturation: Float,
+            temperature: Float,
+            tint: Float,
+            hue: Float
+        ) {
+            imageView.colorFilter = RenderShaders.createColorFilter(brightness, contrast, saturation, temperature, tint, hue)
         }
     }
 }

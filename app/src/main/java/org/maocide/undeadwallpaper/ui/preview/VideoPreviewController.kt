@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui.preview
 
 import android.graphics.SurfaceTexture
@@ -145,10 +148,17 @@ class VideoPreviewController(
         }
     }
 
+    /**
+     * Fail-closed. The view has no display before its first traversal (first onResume), so the
+     * host Activity's display is the fallback; if neither is known the preview stays off.
+     */
     private fun isDefaultDisplay(): Boolean {
         val displayId = binding.videoPreview.display?.displayId
             ?: binding.root.context.display?.displayId
-            ?: Display.DEFAULT_DISPLAY
+        if (displayId == null) {
+            FileLogger.w(tag, "DisplayConfinement: preview display unavailable, treated as not built-in")
+            return false
+        }
         if (displayId != Display.DEFAULT_DISPLAY) {
             if (BuildConfig.DEBUG) {
                 FileLogger.d(tag, "DisplayConfinement: preview displayId=$displayId blocked")
@@ -332,7 +342,10 @@ class VideoPreviewController(
         binding.ivVideoBlurBg.colorFilter = RenderShaders.createColorFilter(
             brightness = settings.brightness,
             contrast = settings.contrast,
-            saturation = settings.saturation
+            saturation = settings.saturation,
+            temperature = settings.temperature,
+            tint = settings.tint,
+            hue = settings.hue
         )
 
         val targetUriString = targetUri.toString()

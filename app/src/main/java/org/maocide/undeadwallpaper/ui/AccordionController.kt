@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import android.os.Bundle
@@ -108,6 +111,33 @@ class AccordionController(
                 random.nextFloat() * (STAMP_MAX_ANGLE_DEG - STAMP_MIN_ANGLE_DEG)
             return if (random.nextBoolean()) magnitude else -magnitude
         }
+        /**
+         * Applies `[ NEW! ]` stamp visibility with randomized hand-stamped tilt on show
+         * and optional shrink/fade animation on dismiss.
+         */
+        fun applyNewBadgeState(badge: View, visible: Boolean, animateDismiss: Boolean) {
+            if (visible) {
+                if (badge.visibility != View.VISIBLE) {
+                    badge.visibility = View.VISIBLE
+                    badge.alpha = 1f
+                    badge.scaleX = 1f
+                    badge.scaleY = 1f
+                    badge.rotation = computeRandomStampRotation()
+                }
+            } else if (badge.visibility == View.VISIBLE) {
+                if (animateDismiss) {
+                    badge.animate()
+                        .alpha(0f)
+                        .scaleX(0.7f)
+                        .scaleY(0.7f)
+                        .setDuration(ANIMATION_DURATION_MS)
+                        .withEndAction { badge.visibility = View.GONE }
+                        .start()
+                } else {
+                    badge.visibility = View.GONE
+                }
+            }
+        }
     }
 
     /**
@@ -117,15 +147,11 @@ class AccordionController(
     fun setup() {
         for ((type, views) in sections) {
             val seenEpoch = preferencesManager.getAccordionSeenEpoch(type.seenEpochKey)
-            if (shouldShowNewBadge(seenEpoch, type.featureEpoch)) {
-                views.newBadge.visibility = View.VISIBLE
-                views.newBadge.alpha = 1f
-                views.newBadge.scaleX = 1f
-                views.newBadge.scaleY = 1f
-                views.newBadge.rotation = computeRandomStampRotation()
-            } else {
-                views.newBadge.visibility = View.GONE
-            }
+            applyNewBadgeState(
+                badge = views.newBadge,
+                visible = shouldShowNewBadge(seenEpoch, type.featureEpoch),
+                animateDismiss = false
+            )
 
             views.header.setSafeOnClickListener(debounceMs = DEBOUNCE_ACCORDION_MS) {
                 toggle(type, animate = true)
@@ -154,21 +180,7 @@ class AccordionController(
         }
 
         val badge = sections[type]?.newBadge ?: return
-        if (badge.visibility == View.VISIBLE) {
-            if (animate) {
-                badge.animate()
-                    .alpha(0f)
-                    .scaleX(0.7f)
-                    .scaleY(0.7f)
-                    .setDuration(ANIMATION_DURATION_MS)
-                    .withEndAction {
-                        badge.visibility = View.GONE
-                    }
-                    .start()
-            } else {
-                badge.visibility = View.GONE
-            }
-        }
+        applyNewBadgeState(badge = badge, visible = false, animateDismiss = animate)
     }
 
     /**

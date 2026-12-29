@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.security
 
 import android.content.Context
@@ -93,7 +96,7 @@ class SecurityConsistencyTest {
 
     @Test
     fun testCertificateDigestsConsistencyAcrossRenderers() {
-        val glFile = resolveSourceFile("app/src/main/java/org/maocide/undeadwallpaper/service/GLVideoRenderer.kt")
+        val glFile = resolveSourceFile("app/src/main/java/org/maocide/undeadwallpaper/render/GLVideoRenderer.kt")
         val pvrFile = resolveSourceFile("app/src/main/java/org/maocide/undeadwallpaper/ui/preview/PreviewVideoRenderer.kt")
 
         val glBytes1 = extractByteArray(glFile, "expectedBytes1")

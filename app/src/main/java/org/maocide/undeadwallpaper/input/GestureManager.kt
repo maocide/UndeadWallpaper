@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.input
 
 import android.content.Context
@@ -7,6 +10,7 @@ import android.view.ViewConfiguration
 import org.maocide.undeadwallpaper.BuildConfig
 import org.maocide.undeadwallpaper.utils.FileLogger
 import kotlin.math.hypot
+import org.maocide.undeadwallpaper.utils.hasTouchscreenProvenance
 
 class WallpaperGestureManager(
     context: Context,
@@ -26,9 +30,9 @@ class WallpaperGestureManager(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                // Ignore uncalibrated or detached digitizer events
-                val device = event.device
-                if ((device != null && device.isVirtual) || !isDisplayActive()) {
+                // Built-in touchscreen finger/stylus only (no obscured check: the wallpaper
+                // window always sits under the launcher)
+                if (!event.hasTouchscreenProvenance() || !isDisplayActive()) {
                     resetTapState()
                     return
                 }
@@ -52,8 +56,7 @@ class WallpaperGestureManager(
             MotionEvent.ACTION_UP -> {
                 if (downTimeMs == 0L) return // Spurious UP without DOWN
 
-                val device = event.device
-                if ((device != null && device.isVirtual) || !isDisplayActive()) {
+                if (!event.hasTouchscreenProvenance() || !isDisplayActive()) {
                     resetTapState()
                     return
                 }

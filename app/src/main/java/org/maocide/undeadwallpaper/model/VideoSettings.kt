@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.model
 
 import android.content.Context
@@ -18,6 +21,9 @@ data class VideoSettings(
     val brightness: Float = 1.0f,
     val contrast: Float = 1.0f,
     val saturation: Float = 1.0f,
+    val temperature: Float = 0.0f,
+    val tint: Float = 0.0f,
+    val hue: Float = 0.0f,
     val primaryColor: Int? = null,
     val secondaryColor: Int? = null,
     val tertiaryColor: Int? = null,
@@ -62,7 +68,10 @@ data class VideoSettings(
         }
         if (brightness != defaultSettings.brightness ||
             contrast != defaultSettings.contrast ||
-            saturation != defaultSettings.saturation
+            saturation != defaultSettings.saturation ||
+            temperature != defaultSettings.temperature ||
+            tint != defaultSettings.tint ||
+            hue != defaultSettings.hue
         ) {
             changedLabels.add(context.getString(R.string.breadcrumb_colors))
         }
@@ -105,6 +114,9 @@ data class VideoSettings(
             brightness = defaults.brightness,
             contrast = defaults.contrast,
             saturation = defaults.saturation,
+            temperature = defaults.temperature,
+            tint = defaults.tint,
+            hue = defaults.hue,
             flipHorizontal = defaults.flipHorizontal,
             flipVertical = defaults.flipVertical,
             backdropMode = defaults.backdropMode,
@@ -158,6 +170,9 @@ data class VideoSettings(
                 this.brightness == other.brightness &&
                 this.contrast == other.contrast &&
                 this.saturation == other.saturation &&
+                this.temperature == other.temperature &&
+                this.tint == other.tint &&
+                this.hue == other.hue &&
                 this.flipHorizontal == other.flipHorizontal &&
                 this.flipVertical == other.flipVertical &&
                 sameBackdrop

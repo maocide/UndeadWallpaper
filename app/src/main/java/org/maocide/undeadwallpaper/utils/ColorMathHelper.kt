@@ -1,9 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.utils
 
 import org.maocide.undeadwallpaper.model.VideoSettings
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin representation of the resolved wallpaper palette and canvas contrast hints
@@ -62,20 +69,6 @@ object ColorMathHelper {
      */
     fun computeCalibrationAttenuation(hardwareCalibrationOffset: Float): Float {
         return 1.0f / (1.0f + abs(hardwareCalibrationOffset))
-    }
-
-    /**
-     * Normalize clear-color channel.
-     */
-    fun computeAttenuatedClearChannel(
-        channelFloat: Float,
-        effectiveLumaScale: Float,
-        hardwareCalibrationOffset: Float
-    ): Float {
-        val clampedChannel = channelFloat.coerceIn(0.0f, 1.0f)
-        val clampedLuma = effectiveLumaScale.coerceIn(0.0f, 1.0f)
-        val calFactor = computeCalibrationAttenuation(hardwareCalibrationOffset)
-        return clampedChannel * clampedLuma * calFactor
     }
 
     /**
@@ -185,8 +178,6 @@ object ColorMathHelper {
         return (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0.0f, 1.0f)
     }
 
-    private const val WALLPAPER_DARK_TEXT_LUMINANCE_THRESHOLD = 0.65f
-
     /**
      * Returns true when dark text/icons achieve higher contrast on top of a solid UI swatch [argb]
      * (WCAG relative luminance crossover > 0.179).
@@ -195,10 +186,11 @@ object ColorMathHelper {
         return computeRelativeLuminance(argb) > 0.179f
     }
 
+    private const val WALLPAPER_DARK_TEXT_LUMINANCE_THRESHOLD = 0.65f
+
     /**
-     * Returns true when a full-screen rendered wallpaper canvas color [argb] is genuinely bright
-     * enough to warrant dark system status-bar/lockscreen icons (aligned with AOSP WallpaperColors
-     * bright-wallpaper luminance threshold, avoiding premature flips to black UI on mid-tone videos).
+     * Returns true when the (graded) video primary [argb] is bright enough to warrant dark system
+     * status-bar/lockscreen text. App-owned, deterministic rule: identical on every OS version and OEM.
      */
     fun supportsWallpaperDarkText(argb: Int): Boolean {
         return computeRelativeLuminance(argb) > WALLPAPER_DARK_TEXT_LUMINANCE_THRESHOLD
@@ -213,51 +205,142 @@ object ColorMathHelper {
     }
 
     /**
-     * Returns true if any color-grading parameter differs from its neutral identity value (`1.0f`).
+     * Returns true if any color-grading parameter differs from its neutral identity value.
      */
-    fun hasColorGrading(brightness: Float, contrast: Float, saturation: Float): Boolean {
+    fun hasColorGrading(
+        brightness: Float,
+        contrast: Float,
+        saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float
+    ): Boolean {
         return abs(brightness - 1.0f) >= 1e-4f ||
                 abs(contrast - 1.0f) >= 1e-4f ||
-                abs(saturation - 1.0f) >= 1e-4f
+                abs(saturation - 1.0f) >= 1e-4f ||
+                abs(temperature) >= 1e-4f ||
+                abs(tint) >= 1e-4f ||
+                abs(hue) >= 1e-3f
+    }
+
+    private const val LUMA_R = 0.2126f
+    private const val LUMA_G = 0.7152f
+    private const val LUMA_B = 0.0722f
+    private val INV_SQRT_3 = (1.0 / sqrt(3.0)).toFloat()
+
+    /**
+     * Precomputes the affine 3x3 color-grading matrix ([outMatrix9]) and additive RGB offset
+     * ([outOffset3]) for the unified `rgb_out = uColorMatrix * rgb_in + uColorOffset` pipeline.
+     *
+     * Writes [outMatrix9] in **OpenGL ES 2.0 column-major order** (`outMatrix9[col * 3 + row]`)
+     * so callers can upload directly via `GLES20.glUniformMatrix3fv(..., transpose = false, ...)`.
+     *
+     * Composed order (`M = (c * S) * (H * W)`):
+     * 1. White-balance gain `W`: [temperature] in `[-1, 1]` (Cool ↔ Warm) and [tint] in `[-1, 1]` (Green ↔ Magenta).
+     * 2. Hue rotation `H`: Rodrigues 3D rotation of [hue] degrees around the neutral gray axis `(1, 1, 1)`.
+     * 3. Rec. 709 saturation `S`: `mix(vec3(dot(rgb, lumaWeights)), rgb, saturation)`.
+     * 4. Mid-gray contrast `c` + linear brightness shift `o = 0.5 * (brightness - contrast)`.
+     *
+     * Zero allocations: callers pass pre-allocated buffers (`FloatArray(9)` and `FloatArray(3)`).
+     */
+    fun computeColorGrade(
+        brightness: Float,
+        contrast: Float,
+        saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float,
+        outMatrix9: FloatArray,
+        outOffset3: FloatArray
+    ) {
+        require(outMatrix9.size >= 9) { "outMatrix9 must have at least 9 elements" }
+        require(outOffset3.size >= 3) { "outOffset3 must have at least 3 elements" }
+
+        // 1. White-balance diagonal gains W = diag(gR, gG, gB)
+        val gR = 1.0f + 0.25f * temperature + 0.10f * tint
+        val gG = 1.0f - 0.20f * tint
+        val gB = 1.0f - 0.25f * temperature + 0.10f * tint
+
+        // 2. Hue rotation H(theta) around (1, 1, 1) / sqrt(3)
+        val rad = hue * (PI / 180.0)
+        val cosH = cos(rad).toFloat()
+        val sinH = sin(rad).toFloat()
+        val oneMinusCosOver3 = (1.0f - cosH) / 3.0f
+        val k = sinH * INV_SQRT_3
+
+        val hDiag = cosH + oneMinusCosOver3
+        val hNeg = oneMinusCosOver3 - k
+        val hPos = oneMinusCosOver3 + k
+
+        // B = H * W (row-major entries bRC = H[R, C] * g[C])
+        val b00 = hDiag * gR; val b01 = hNeg * gG;  val b02 = hPos * gB
+        val b10 = hPos * gR;  val b11 = hDiag * gG; val b12 = hNeg * gB
+        val b20 = hNeg * gR;  val b21 = hPos * gG;  val b22 = hDiag * gB
+
+        // 3. A = contrast * S (Rec. 709 saturation + contrast)
+        val invSat = 1.0f - saturation
+        val sr = invSat * LUMA_R * contrast
+        val sg = invSat * LUMA_G * contrast
+        val sb = invSat * LUMA_B * contrast
+        val cs = contrast * saturation
+
+        // 4. M = A * B, written directly in OpenGL ES 2.0 column-major order (col * 3 + row).
+        // Since A[r, k] = (sr/sg/sb) + cs * delta(r, k), (A * B)[r, c] = lumaDot(col c) + cs * B[r, c].
+        val dot0 = sr * b00 + sg * b10 + sb * b20
+        val dot1 = sr * b01 + sg * b11 + sb * b21
+        val dot2 = sr * b02 + sg * b12 + sb * b22
+
+        // Column 0
+        outMatrix9[0] = dot0 + cs * b00
+        outMatrix9[1] = dot0 + cs * b10
+        outMatrix9[2] = dot0 + cs * b20
+
+        // Column 1
+        outMatrix9[3] = dot1 + cs * b01
+        outMatrix9[4] = dot1 + cs * b11
+        outMatrix9[5] = dot1 + cs * b21
+
+        // Column 2
+        outMatrix9[6] = dot2 + cs * b02
+        outMatrix9[7] = dot2 + cs * b12
+        outMatrix9[8] = dot2 + cs * b22
+
+        val offset = 0.5f * (brightness - contrast)
+        outOffset3[0] = offset
+        outOffset3[1] = offset
+        outOffset3[2] = offset
     }
 
     /**
-     * Applies the exact OpenGL fragment shader color-grading equations from `RenderShaders`
-     * (Rec. 709 saturation -> mid-gray contrast -> linear brightness offset) to an ARGB integer.
+     * Applies the exact unified color-grading transform from [computeColorGrade] to an ARGB integer.
      *
      * Used to keep Material You Auto Palette colors visually synchronized with per-video
-     * brightness, contrast, and saturation sliders without re-extracting video frames.
+     * color grading without re-extracting video frames.
      */
     fun applyColorGrading(
         argb: Int,
         brightness: Float,
         contrast: Float,
-        saturation: Float
+        saturation: Float,
+        temperature: Float,
+        tint: Float,
+        hue: Float
     ): Int {
-        if (!hasColorGrading(brightness, contrast, saturation)) {
+        if (!hasColorGrading(brightness, contrast, saturation, temperature, tint, hue)) {
             return (0xFF shl 24) or (argb and 0xFFFFFF)
         }
 
-        var r = extractRedFloat(argb)
-        var g = extractGreenFloat(argb)
-        var b = extractBlueFloat(argb)
+        val m = FloatArray(9)
+        val o = FloatArray(3)
+        computeColorGrade(brightness, contrast, saturation, temperature, tint, hue, m, o)
 
-        // Rec. 709 Saturation: mix(vec3(luma), rgb, uSaturation)
-        val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
-        r = luma + (r - luma) * saturation
-        g = luma + (g - luma) * saturation
-        b = luma + (b - luma) * saturation
+        val rIn = extractRedFloat(argb)
+        val gIn = extractGreenFloat(argb)
+        val bIn = extractBlueFloat(argb)
 
-        // Mid-gray Contrast: (rgb - 0.5) * uContrast + 0.5
-        r = (r - 0.5f) * contrast + 0.5f
-        g = (g - 0.5f) * contrast + 0.5f
-        b = (b - 0.5f) * contrast + 0.5f
-
-        // Linear Brightness Offset: rgb += (uBrightness - 1.0) * 0.5
-        val brightnessOffset = (brightness - 1.0f) * 0.5f
-        r = (r + brightnessOffset).coerceIn(0.0f, 1.0f)
-        g = (g + brightnessOffset).coerceIn(0.0f, 1.0f)
-        b = (b + brightnessOffset).coerceIn(0.0f, 1.0f)
+        val r = (m[0] * rIn + m[3] * gIn + m[6] * bIn + o[0]).coerceIn(0.0f, 1.0f)
+        val g = (m[1] * rIn + m[4] * gIn + m[7] * bIn + o[1]).coerceIn(0.0f, 1.0f)
+        val b = (m[2] * rIn + m[5] * gIn + m[8] * bIn + o[2]).coerceIn(0.0f, 1.0f)
 
         return packOpaqueArgb(
             r = (r * 255.0f).roundToInt(),
@@ -269,10 +352,13 @@ object ColorMathHelper {
     /**
      * Resolves the Material You palette and canvas contrast hints for [settings].
      *
-     * Canvas contrast hints ([darkTextHintBit] / `WallpaperColors.HINT_SUPPORTS_DARK_TEXT`)
-     * are ALWAYS derived from the rendered video canvas (including per-video color grading),
-     * never from [VideoSettings.customAccentColor], so choosing a bright Monet accent on a
-     * dark video never flips the lockscreen clock or status bar icons to unreadable black.
+     * The dark-text hint ([darkTextHintBit] / `WallpaperColors.HINT_SUPPORTS_DARK_TEXT`) is ALWAYS
+     * decided by the app's own rule ([supportsWallpaperDarkText]) on the graded video primary, with
+     * neutral sliders too, so the verdict never switches algorithm when a slider moves and never
+     * depends on the OS version's `WallpaperColors.fromBitmap` thresholds. The other stored hint bits
+     * are kept. Never derived from [VideoSettings.customAccentColor], so a bright Monet accent on a
+     * dark video can't flip the clock or status bar icons to black. Without an extracted primary the
+     * stored hints are used as-is. Users override via the forced status bar mode.
      *
      * @param settings The authoritative color-source [VideoSettings].
      * @param darkTextHintBit The platform bitmask for dark-text support (`WallpaperColors.HINT_SUPPORTS_DARK_TEXT`).
@@ -286,21 +372,29 @@ object ColorMathHelper {
         val hasGrading = hasColorGrading(
             brightness = settings.brightness,
             contrast = settings.contrast,
-            saturation = settings.saturation
+            saturation = settings.saturation,
+            temperature = settings.temperature,
+            tint = settings.tint,
+            hue = settings.hue
         )
         val gradedPrimaryInt = rawPrimaryInt?.let {
-            applyColorGrading(it, settings.brightness, settings.contrast, settings.saturation)
+            applyColorGrading(
+                argb = it,
+                brightness = settings.brightness,
+                contrast = settings.contrast,
+                saturation = settings.saturation,
+                temperature = settings.temperature,
+                tint = settings.tint,
+                hue = settings.hue
+            )
         }
 
-        val canvasColorHints = if (hasGrading && gradedPrimaryInt != null) {
-            val baseHints = (settings.colorHints ?: 0) and darkTextHintBit.inv()
-            if (supportsWallpaperDarkText(gradedPrimaryInt)) {
-                baseHints or darkTextHintBit
-            } else {
-                baseHints
-            }
+        val storedHints = settings.colorHints ?: 0
+        val canvasColorHints = if (gradedPrimaryInt != null) {
+            val baseHints = storedHints and darkTextHintBit.inv()
+            if (supportsWallpaperDarkText(gradedPrimaryInt)) baseHints or darkTextHintBit else baseHints
         } else {
-            settings.colorHints ?: 0
+            storedHints
         }
 
         val customAccentInt = settings.customAccentColor
@@ -317,10 +411,26 @@ object ColorMathHelper {
 
         val primaryColorInt = gradedPrimaryInt ?: return null
         val secondaryColorInt = settings.secondaryColor?.let {
-            applyColorGrading(it, settings.brightness, settings.contrast, settings.saturation)
+            applyColorGrading(
+                argb = it,
+                brightness = settings.brightness,
+                contrast = settings.contrast,
+                saturation = settings.saturation,
+                temperature = settings.temperature,
+                tint = settings.tint,
+                hue = settings.hue
+            )
         }
         val tertiaryColorInt = settings.tertiaryColor?.let {
-            applyColorGrading(it, settings.brightness, settings.contrast, settings.saturation)
+            applyColorGrading(
+                argb = it,
+                brightness = settings.brightness,
+                contrast = settings.contrast,
+                saturation = settings.saturation,
+                temperature = settings.temperature,
+                tint = settings.tint,
+                hue = settings.hue
+            )
         }
 
         return ResolvedWallpaperPalette(

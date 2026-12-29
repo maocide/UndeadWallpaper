@@ -1,4 +1,7 @@
-package org.maocide.undeadwallpaper.render
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render.layer
 
 import android.graphics.Bitmap
 import android.opengl.GLES20
@@ -10,9 +13,11 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.maocide.undeadwallpaper.render.RenderShaders
+import org.maocide.undeadwallpaper.model.BackdropMode
 
 /**
- * Shared OpenGL ES 2.0 ambient blurred backdrop layer used by both [org.maocide.undeadwallpaper.service.GLVideoRenderer]
+ * Shared OpenGL ES 2.0 ambient blurred backdrop layer used by both [org.maocide.undeadwallpaper.render.GLVideoRenderer]
  * and [org.maocide.undeadwallpaper.ui.preview.PreviewVideoRenderer].
  *
  * Architectural Invariants:
@@ -22,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
  * 3. Lock-Free Bitmap Handoff: Accepts pre-blurred ~96x96 RGB_565 bitmaps from background IO threads
  *    via [setBitmap] and uploads on the GL thread with zero disk I/O on the render loop.
  */
-class AmbientBackdropLayer {
+class AmbientBackdropLayer : GLLayer {
     private val tag: String = javaClass.simpleName
 
     private var programId = 0
@@ -30,14 +35,12 @@ class AmbientBackdropLayer {
     private var textureCoordHandle = 0
     private var mvpMatrixHandle = 0
     private var textureUniformHandle = 0
-    private var brightnessHandle = 0
-    private var contrastHandle = 0
-    private var saturationHandle = 0
+    private var colorMatrixHandle = 0
+    private var colorOffsetHandle = 0
     private var textureId = 0
 
     private val latestBitmapRef = AtomicReference<Bitmap?>(null)
     private val pendingUpload = AtomicBoolean(false)
-    private var uploadedBitmapRef: Bitmap? = null
     private var hasUploadedTexture = false
     private var textureWidth = 0
     private var textureHeight = 0
@@ -50,16 +53,12 @@ class AmbientBackdropLayer {
     /**
      * Stages a new pre-blurred ambient bitmap (or null to clear) from any thread.
      * Actual GL texture upload occurs asynchronously on the GL render thread during [draw].
+     *
+     * Bitmaps are never recycled here: a playlist clip keeps its own for the next lap. They are ~18 KB
+     * and the GC frees them with their owner.
      */
     fun setBitmap(bitmap: Bitmap?) {
-        val previousPending = latestBitmapRef.getAndSet(bitmap)
-        if (previousPending != null &&
-            previousPending !== bitmap &&
-            previousPending !== uploadedBitmapRef &&
-            !previousPending.isRecycled
-        ) {
-            previousPending.recycle()
-        }
+        latestBitmapRef.set(bitmap)
         pendingUpload.set(true)
     }
 
@@ -88,9 +87,8 @@ class AmbientBackdropLayer {
             textureCoordHandle = GLES20.glGetAttribLocation(programId, "aTextureCoord")
             mvpMatrixHandle = GLES20.glGetUniformLocation(programId, "uMVPMatrix")
             textureUniformHandle = GLES20.glGetUniformLocation(programId, "uTexture")
-            brightnessHandle = GLES20.glGetUniformLocation(programId, "uBrightness")
-            contrastHandle = GLES20.glGetUniformLocation(programId, "uContrast")
-            saturationHandle = GLES20.glGetUniformLocation(programId, "uSaturation")
+            colorMatrixHandle = GLES20.glGetUniformLocation(programId, "uColorMatrix")
+            colorOffsetHandle = GLES20.glGetUniformLocation(programId, "uColorOffset")
 
             GLES20.glUseProgram(programId)
             if (textureUniformHandle != -1) {
@@ -123,13 +121,11 @@ class AmbientBackdropLayer {
         }
 
         val targetBmp = latestBitmapRef.get()
-        val oldUploaded = uploadedBitmapRef
 
-        if (targetBmp == null || targetBmp.isRecycled || targetBmp.width <= 0 || targetBmp.height <= 0) {
+        if (targetBmp == null || targetBmp.width <= 0 || targetBmp.height <= 0) {
             hasUploadedTexture = false
             textureWidth = 0
             textureHeight = 0
-            uploadedBitmapRef = null
         } else {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
@@ -140,29 +136,19 @@ class AmbientBackdropLayer {
             textureWidth = targetBmp.width
             textureHeight = targetBmp.height
             hasUploadedTexture = true
-            uploadedBitmapRef = targetBmp
-        }
-
-        if (oldUploaded != null && oldUploaded !== targetBmp && !oldUploaded.isRecycled) {
-            oldUploaded.recycle()
         }
     }
 
-    /**
-     * Renders the center-cropped ambient backdrop quad behind the main video frame.
-     *
-     * Zero-Compromise Contract: [brightness], [contrast], [saturation], [hardwareCalibrationOffset],
-     * and [baseProgramId] are mandatory parameters.
-     */
-    fun draw(
-        viewportWidth: Int,
-        viewportHeight: Int,
-        brightness: Float,
-        contrast: Float,
-        saturation: Float,
-        hardwareCalibrationOffset: Float,
-        baseProgramId: Int
-    ) {
+    /** Only for an ambient-blur clip whose backdrop can show, and never under the Type B static frame. */
+    override fun isActive(frame: FrameContext): Boolean =
+        !frame.isZeroDecoder && !frame.isViewportOccluded && frame.backdropMode == BackdropMode.AMBIENT_BLUR
+
+    /** Renders the center-cropped ambient backdrop quad behind the main video frame. */
+    override fun draw(frame: FrameContext) {
+        val viewportWidth = frame.viewportWidth
+        val viewportHeight = frame.viewportHeight
+        val hardwareCalibrationOffset = frame.hardwareCalibrationOffset
+        val baseProgramId = frame.baseProgramId
         if (viewportWidth <= 0 || viewportHeight <= 0) return
         if (textureId == 0 || programId == 0) {
             initGL(baseProgramId)
@@ -206,9 +192,8 @@ class AmbientBackdropLayer {
         GLES20.glEnableVertexAttribArray(textureCoordHandle)
 
         GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, orthoMatrix, 0)
-        GLES20.glUniform1f(brightnessHandle, brightness)
-        GLES20.glUniform1f(contrastHandle, contrast)
-        GLES20.glUniform1f(saturationHandle, saturation)
+        GLES20.glUniformMatrix3fv(colorMatrixHandle, 1, false, frame.colorMatrix, 0)
+        GLES20.glUniform3fv(colorOffsetHandle, 1, frame.colorOffset, 0)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
@@ -227,12 +212,8 @@ class AmbientBackdropLayer {
         }
     }
 
-    /**
-     * Releases OpenGL texture and shader program resources on the GL thread.
-     * Retains [latestBitmapRef] unless [recycleBitmaps] is true so EGL context recreation
-     * can re-upload without hitting disk.
-     */
-    fun release(recycleBitmaps: Boolean = false) {
+    /** Releases the GL resources and drops the bitmap. GL thread only. */
+    override fun release() {
         if (textureId != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
             textureId = 0
@@ -242,18 +223,7 @@ class AmbientBackdropLayer {
             programId = 0
         }
         hasUploadedTexture = false
-
-        if (recycleBitmaps) {
-            val latest = latestBitmapRef.getAndSet(null)
-            val uploaded = uploadedBitmapRef
-            uploadedBitmapRef = null
-            if (latest != null && !latest.isRecycled) {
-                latest.recycle()
-            }
-            if (uploaded != null && uploaded !== latest && !uploaded.isRecycled) {
-                uploaded.recycle()
-            }
-        }
+        latestBitmapRef.set(null)
     }
 
     data class QuadBounds(

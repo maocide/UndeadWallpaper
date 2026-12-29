@@ -1,8 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.service
 
 import kotlinx.coroutines.*
 import androidx.media3.common.Player
 import org.maocide.undeadwallpaper.utils.FileLogger
+import org.maocide.undeadwallpaper.render.GLVideoRenderer
 
 class PlaybackWatchdog(
     private val playbackDispatcher: CoroutineDispatcher,

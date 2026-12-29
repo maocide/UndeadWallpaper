@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import org.maocide.undeadwallpaper.R
@@ -12,6 +15,7 @@ import org.maocide.undeadwallpaper.utils.setSafeOnClickListener
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
@@ -152,7 +156,10 @@ class RecentFilesAdapter(
             thumbnail.colorFilter = RenderShaders.createColorFilter(
                 brightness = settings.brightness,
                 contrast = settings.contrast,
-                saturation = settings.saturation
+                saturation = settings.saturation,
+                temperature = settings.temperature,
+                tint = settings.tint,
+                hue = settings.hue
             )
 
             val cachedBitmap = recentFile.thumbnail ?: videoFileManager.getCachedThumbnail(recentFile.file.name)
@@ -187,9 +194,22 @@ class RecentFilesAdapter(
                 val highlightColor = androidx.core.graphics.ColorUtils.setAlphaComponent(primaryColor, 51)
 
                 itemContainer.setBackgroundColor(highlightColor)
+
+                // Retro Winamp-style marquee strictly on the active row
+                fileName.isSingleLine = true
+                fileName.ellipsize = TextUtils.TruncateAt.MARQUEE
+                fileName.marqueeRepeatLimit = -1
+                fileName.setHorizontallyScrolling(true)
+                fileName.isSelected = true
             } else {
-                // Reset background
+                // Reset background and keep inactive rows calm and readable on 2 lines
                 itemContainer.setBackgroundColor(Color.TRANSPARENT)
+
+                fileName.isSelected = false
+                fileName.setHorizontallyScrolling(false)
+                fileName.isSingleLine = false
+                fileName.maxLines = 2
+                fileName.ellipsize = TextUtils.TruncateAt.END
             }
 
             val customAccent = settings.customAccentColor

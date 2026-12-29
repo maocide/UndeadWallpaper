@@ -214,7 +214,7 @@ Inspect the `.pftrace` in [ui.perfetto.dev](https://ui.perfetto.dev) (or parse t
 
 ---
 
-## 5. Summary of Verified `v1.5.1` Baselines
+## 5. Summary of Verified `v1.5.1`–`v1.5.3` Baselines
 
 | Suite | Hardware | Key Verified Results |
 | :--- | :--- | :--- |
@@ -222,5 +222,6 @@ Inspect the `.pftrace` in [ui.perfetto.dev](https://ui.perfetto.dev) (or parse t
 | **120 Hz VRR Flagship** | Pixel 10 Pro (120 Hz VRR, Android 17) | `1080p48` → `98.8%` on-cadence (`5,114/5,143` at `16.7/25.0 ms`, `≤ 1.2%` judder vs. `22%` before); `+110 mW` full engine compute; `+2.9–7.7 mW` (`< 0.5%` of `~1,834 mW` total phone power) for EGL timestamp alignment |
 | **Budget Silicon Floor** | Pixel 3a XL (SD 670, Android 12) | `~52%` of 1 core (`~10.9 ms/frame`), `~157 MB` PSS, `0` leaked threads after 40× picker churn |
 | **Hidden / Screen-Off** | Pixel 3a XL (15-min soak) | `0.9%` CPU, `0` decoder wakeups (`−12.6 mAh` whole-device vs. `−77.6 mAh` visible) |
+| **Mixed-Settings Transitions (`v1.5.3` vs. `v1.5.1`)** | Pixel 3a (60 Hz, Android 12) | 4-clip playlist (default / zoom `1.2` / offset X / brightness `1.2`): GL + ExoPlayer timestamp sync cuts max frame interval **`450–500 ms` → `33 ms`**, delivered FPS **`39.3–42.7` → `48.00–48.02`**, app CPU/frame **`13.94 ms` → `12.15 ms`**; equal-warmup single-clip steady-state CPU delta **`0.0 pt`** |
 
 Most live wallpaper apps claim "smooth" and "battery friendly" without publishing a single number. Run this protocol on your own silicon—with the bit-exact clip, raw `timestats`, and `screenrecord` deltas—to verify ours on real hardware instead of taking anyone's word for it.

@@ -18,7 +18,7 @@
 
 **A:** Undead Affects is a high-performance kinetic physics engine calculated via real-time spring math and vsync Choreographer interpolation. Reactions (Shake, Hop, Bounce) are projected instantaneously through OpenGL matrix transforms at your display's native refresh rate—with synchronized haptics and zero video decoder overhead.
 
-* **Launcher Touch Limitations:** Live wallpapers can only react to touches if your desktop launcher actively forwards window touch events through to the background wallpaper layer. Standard Android and customizable launchers (such as Nova, Niagara, or Smart Launcher) forward these touches seamlessly. However, certain aggressive proprietary OEM launchers (such as some MIUI/HyperOS, EMUI, or XOS builds) completely swallow all touch inputs at the desktop surface, blocking any live wallpaper from receiving tap events.
+* **Launcher Touch Limitations:** Live wallpapers can only react to touches if your desktop launcher actively forwards window touch events through to the background wallpaper layer. Standard Android and customizable launchers (such as Lawnchair, Niagara, or Smart Launcher) forward these touches seamlessly. However, certain aggressive proprietary OEM launchers (such as some MIUI/HyperOS, EMUI, or XOS builds) completely swallow all touch inputs at the desktop surface, blocking any live wallpaper from receiving tap events.
 
 **Q: I have a Xiaomi/POCO/Redmi phone. The video applies to my Home Screen, but my Lock Screen is still static.**
 
@@ -68,4 +68,8 @@
 **A:** Your phone’s manufacturer is taking a lazy shortcut to save battery.
 
 * **The Technical Reason:** Blurring live video in real-time requires constant GPU power. Aggressive custom interfaces (like Infinix's XOS or certain Xiaomi builds) refuse to do this. Instead, their launcher asks the OS for the app's default, hardcoded static thumbnail—our mascot, Zombillie—and just blurs that image instead.
-* **The Fix:** Because Android requires that fallback thumbnail to be permanently baked into the app's installation file, third-party apps cannot dynamically change it to match your video. To get a true, live video blur, you either have to switch to a well-behaved custom launcher (like **Nova** or **Smart Launcher**) or just embrace your new zombie app drawer companion!
+* **The Fix:** Because Android requires that fallback thumbnail to be permanently baked into the app's installation file, third-party apps cannot dynamically change it to match your video. To get a true, live video blur, you either have to switch to a well-behaved custom launcher (like **Lawnchair** or **Smart Launcher**) or just embrace your new zombie app drawer companion!
+
+**Q: It doesn't work on my specific device / ROM / launcher, or I want feature X added. Can you fix it?**
+
+**A:** Undead Wallpaper is a free, open-source (GPLv3) personal project supplied **as-is**, with no warranty and no guarantee of any kind. Android's OEM ecosystem is heavily fragmented—custom ROMs, proprietary launchers, and aggressive vendor power managers often break standard `WallpaperService` behavior outside any app's control. The app is built and tested against standard Android, meant to be performant and designed for smartphone devices; I do not debug arbitrary third-party hardware or add features that conflict with the offline, silent, low-power design. The full source code is public under GPLv3—if you need custom behavior for your setup, you are free to fork it and build your own.

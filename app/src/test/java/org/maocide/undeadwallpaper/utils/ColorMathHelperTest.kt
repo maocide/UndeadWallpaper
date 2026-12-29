@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.utils
 
 import org.junit.Assert.assertEquals
@@ -8,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.maocide.undeadwallpaper.kinetic.KineticDeltas
 import org.maocide.undeadwallpaper.model.BackdropMode
-import org.maocide.undeadwallpaper.model.RenderTransforms
+import org.maocide.undeadwallpaper.render.RenderTransforms
 import org.maocide.undeadwallpaper.model.VideoSettings
 import kotlin.math.roundToInt
 
@@ -140,13 +143,13 @@ class ColorMathHelperTest {
     fun `applyColorGrading mirrors RenderShaders Rec709 saturation, contrast, and brightness`() {
         val sampleColor = 0xFFCC3366.toInt()
 
-        // 1. Neutral identity (1, 1, 1) -> exact unchanged color
-        assertFalse(ColorMathHelper.hasColorGrading(1.0f, 1.0f, 1.0f))
-        assertEquals(sampleColor, ColorMathHelper.applyColorGrading(sampleColor, 1.0f, 1.0f, 1.0f))
+        // 1. Neutral identity (1, 1, 1, 0, 0, 0) -> exact unchanged color
+        assertFalse(ColorMathHelper.hasColorGrading(1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f))
+        assertEquals(sampleColor, ColorMathHelper.applyColorGrading(sampleColor, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f))
 
         // 2. Full desaturation (saturation = 0.0f) -> equal R=G=B Rec. 709 luma
-        assertTrue(ColorMathHelper.hasColorGrading(1.0f, 1.0f, 0.0f))
-        val desaturated = ColorMathHelper.applyColorGrading(sampleColor, 1.0f, 1.0f, 0.0f)
+        assertTrue(ColorMathHelper.hasColorGrading(1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f))
+        val desaturated = ColorMathHelper.applyColorGrading(sampleColor, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f)
         val r = (desaturated ushr 16) and 0xFF
         val g = (desaturated ushr 8) and 0xFF
         val b = desaturated and 0xFF
@@ -154,15 +157,15 @@ class ColorMathHelperTest {
         assertEquals(g, b)
 
         // 3. Max brightness (2.0f -> +0.5 offset) clamps bright colors cleanly to pure white
-        val boosted = ColorMathHelper.applyColorGrading(0xFF999999.toInt(), 2.0f, 1.0f, 1.0f)
+        val boosted = ColorMathHelper.applyColorGrading(0xFF999999.toInt(), 2.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f)
         assertEquals(0xFFFFFFFF.toInt(), boosted)
 
         // 4. Min brightness (0.0f -> -0.5 offset) clamps dark colors cleanly to pure black
-        val dimmed = ColorMathHelper.applyColorGrading(0xFF444444.toInt(), 0.0f, 1.0f, 1.0f)
+        val dimmed = ColorMathHelper.applyColorGrading(0xFF444444.toInt(), 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f)
         assertEquals(0xFF000000.toInt(), dimmed)
 
         // 5. High contrast pushes above-midgray up and below-midgray down
-        val contrasted = ColorMathHelper.applyColorGrading(0xFFC04080.toInt(), 1.0f, 1.5f, 1.0f)
+        val contrasted = ColorMathHelper.applyColorGrading(0xFFC04080.toInt(), 1.0f, 1.5f, 1.0f, 0.0f, 0.0f, 0.0f)
         assertTrue(((contrasted ushr 16) and 0xFF) > 0xC0)
         assertTrue(((contrasted ushr 8) and 0xFF) < 0x40)
     }
@@ -207,17 +210,17 @@ class ColorMathHelperTest {
         assertEquals(deepPurple, resolvedBright!!.primaryArgb)
         assertEquals(hintDarkText, resolvedBright.colorHints)
 
-        // 3. Nudging contrast on a mid-tone video must NOT prematurely flip status bar to dark text,
-        //    while genuinely bright graded video (> 0.65 luminance) updates canvas hints even with custom accent.
+        // 3. The app's rule decides dark text with neutral AND graded sliders, so a slider move
+        //    never switches algorithm. Other stored hint bits are kept.
         val midToneContrasted = VideoSettings(
             fileName = "midtone.mp4",
-            primaryColor = 0xFF808890.toInt(), // ~0.24 linear luminance (> 0.179 swatch crossover, < 0.65 wallpaper threshold)
+            primaryColor = 0xFF808890.toInt(), // ~0.24 linear luminance (< 0.65 wallpaper threshold)
             colorHints = hintDarkTheme,
             contrast = 1.15f
         )
         val resolvedMidTone = ColorMathHelper.resolveWallpaperPalette(midToneContrasted, hintDarkText)
         assertNotNull(resolvedMidTone)
-        assertEquals(0, resolvedMidTone!!.colorHints and hintDarkText)
+        assertEquals(hintDarkTheme, resolvedMidTone!!.colorHints)
 
         val brightenedCanvas = darkVideoWithBrightAccent.copy(
             primaryColor = 0xFF8090A0.toInt(),
@@ -228,6 +231,43 @@ class ColorMathHelperTest {
         assertEquals(mikuTeal, resolvedBrightened!!.primaryArgb)
         assertTrue(resolvedBrightened.isGraded)
         assertEquals(hintDarkTheme or hintDarkText, resolvedBrightened.colorHints)
+
+        // Near-white primary the platform refused dark text for: the app rule grants it with neutral
+        // sliders, and a hair-width slider nudge gives the same verdict.
+        val hintFromBitmap = 1 shl 2 // Matches WallpaperColors.HINT_FROM_BITMAP
+        val whiteCanvas = VideoSettings(
+            fileName = "white_bg.mp4",
+            primaryColor = 0xFFF7FCFF.toInt(),
+            colorHints = hintFromBitmap
+        )
+        val neutral = ColorMathHelper.resolveWallpaperPalette(whiteCanvas, hintDarkText)
+        val nudged = ColorMathHelper.resolveWallpaperPalette(whiteCanvas.copy(brightness = 0.999f), hintDarkText)
+        assertNotNull(neutral)
+        assertNotNull(nudged)
+        assertFalse(neutral!!.isGraded)
+        assertTrue(nudged!!.isGraded)
+        assertEquals(hintFromBitmap or hintDarkText, neutral.colorHints)
+        assertEquals(neutral.colorHints, nudged.colorHints)
+
+        // A stored platform dark-text verdict on a dark primary is overridden by the app rule.
+        val darkPrimaryPlatformDarkText = VideoSettings(
+            fileName = "olive_night.mp4",
+            primaryColor = 0xFF393B17.toInt(),
+            colorHints = hintFromBitmap or hintDarkText
+        )
+        val resolvedOlive = ColorMathHelper.resolveWallpaperPalette(darkPrimaryPlatformDarkText, hintDarkText)
+        assertNotNull(resolvedOlive)
+        assertEquals(hintFromBitmap, resolvedOlive!!.colorHints)
+
+        // No extracted primary (custom accent only): stored hints pass through untouched.
+        val accentOnly = VideoSettings(
+            fileName = "unindexed.mp4",
+            colorHints = hintDarkText,
+            customAccentColor = deepPurple
+        )
+        val resolvedAccentOnly = ColorMathHelper.resolveWallpaperPalette(accentOnly, hintDarkText)
+        assertNotNull(resolvedAccentOnly)
+        assertEquals(hintDarkText, resolvedAccentOnly!!.colorHints)
 
         // 4. Auto mode (customAccentColor == null) returns full 3-color palette and returns null if unextracted
         val autoSettings = darkVideoWithBrightAccent.copy(customAccentColor = null)
@@ -287,5 +327,124 @@ class ColorMathHelperTest {
             assertTrue("nx in [0,1] for $color", nx in 0f..1f)
             assertTrue("ny in [0,1] for $color", ny in 0f..1f)
         }
+    }
+
+    @Test
+    fun `computeColorGrade produces exact identity at neutral settings`() {
+        val m = FloatArray(9)
+        val o = FloatArray(3)
+        ColorMathHelper.computeColorGrade(1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, m, o)
+
+        val expected = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+        for (i in 0 until 9) {
+            assertEquals("Matrix entry $i", expected[i], m[i], 1e-6f)
+        }
+        for (i in 0 until 3) {
+            assertEquals("Offset entry $i", 0f, o[i], 1e-6f)
+        }
+    }
+
+    @Test
+    fun `computeColorGrade matches legacy Rec709 saturation contrast brightness in column-major order`() {
+        val m = FloatArray(9)
+        val o = FloatArray(3)
+        val brightnesses = floatArrayOf(0.0f, 0.5f, 1.0f, 1.5f, 2.0f, -100.0f)
+        val contrasts = floatArrayOf(0.5f, 1.0f, 1.75f, 2.0f)
+        val saturations = floatArrayOf(0.0f, 0.4f, 1.0f, 1.8f, 2.0f)
+        val colors = arrayOf(
+            floatArrayOf(0.0f, 0.0f, 0.0f),
+            floatArrayOf(1.0f, 1.0f, 1.0f),
+            floatArrayOf(0.85f, 0.25f, 0.10f), // asymmetric R > G > B catches transpose bugs
+            floatArrayOf(0.10f, 0.90f, 0.30f),
+            floatArrayOf(0.20f, 0.40f, 0.95f)
+        )
+
+        for (b in brightnesses) {
+            for (c in contrasts) {
+                for (s in saturations) {
+                    ColorMathHelper.computeColorGrade(b, c, s, 0.0f, 0.0f, 0.0f, m, o)
+                    for (rgb in colors) {
+                        val rIn = rgb[0]
+                        val gIn = rgb[1]
+                        val bIn = rgb[2]
+
+                        // Legacy per-pixel shader reference
+                        val luma = 0.2126f * rIn + 0.7152f * gIn + 0.0722f * bIn
+                        val refR = ((luma + (rIn - luma) * s) - 0.5f) * c + 0.5f + (b - 1.0f) * 0.5f
+                        val refG = ((luma + (gIn - luma) * s) - 0.5f) * c + 0.5f + (b - 1.0f) * 0.5f
+                        val refB = ((luma + (bIn - luma) * s) - 0.5f) * c + 0.5f + (b - 1.0f) * 0.5f
+
+                        // OpenGL ES 2.0 column-major mat3 * vec3 + vec3
+                        val matR = m[0] * rIn + m[3] * gIn + m[6] * bIn + o[0]
+                        val matG = m[1] * rIn + m[4] * gIn + m[7] * bIn + o[1]
+                        val matB = m[2] * rIn + m[5] * gIn + m[8] * bIn + o[2]
+
+                        assertEquals("R mismatch (b=$b c=$c s=$s)", refR, matR, 1e-4f)
+                        assertEquals("G mismatch (b=$b c=$c s=$s)", refG, matG, 1e-4f)
+                        assertEquals("B mismatch (b=$b c=$c s=$s)", refB, matB, 1e-4f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `computeColorGrade rejects undersized matrix buffer`() {
+        ColorMathHelper.computeColorGrade(1f, 1f, 1f, 0f, 0f, 0f, FloatArray(8), FloatArray(3))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `computeColorGrade rejects undersized offset buffer`() {
+        ColorMathHelper.computeColorGrade(1f, 1f, 1f, 0f, 0f, 0f, FloatArray(9), FloatArray(2))
+    }
+
+    @Test
+    fun `hue rotation maps R to G to B at 120 degree steps and preserves neutral grays`() {
+        // 120°: Red -> Green, Green -> Blue, Blue -> Red
+        assertEquals(0xFF00FF00.toInt(), ColorMathHelper.applyColorGrading(0xFFFF0000.toInt(), 1f, 1f, 1f, 0f, 0f, 120f))
+        assertEquals(0xFF0000FF.toInt(), ColorMathHelper.applyColorGrading(0xFF00FF00.toInt(), 1f, 1f, 1f, 0f, 0f, 120f))
+        assertEquals(0xFFFF0000.toInt(), ColorMathHelper.applyColorGrading(0xFF0000FF.toInt(), 1f, 1f, 1f, 0f, 0f, 120f))
+
+        // Neutral black, gray, white are invariant under any hue rotation
+        val neutrals = listOf(0xFF000000.toInt(), 0xFF808080.toInt(), 0xFFFFFFFF.toInt())
+        for (angle in listOf(-180f, -90f, -45f, 35f, 120f, 180f)) {
+            for (neutral in neutrals) {
+                assertEquals(
+                    "Neutral $neutral drifted at hue=$angle",
+                    neutral,
+                    ColorMathHelper.applyColorGrading(neutral, 1f, 1f, 1f, 0f, 0f, angle)
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `temperature and tint shift RGB channels in expected directions`() {
+        val midGray = 0xFF808080.toInt()
+
+        // Warm temperature boosts R, reduces B, leaves G unchanged
+        val warm = ColorMathHelper.applyColorGrading(midGray, 1f, 1f, 1f, 1.0f, 0.0f, 0.0f)
+        assertTrue(((warm ushr 16) and 0xFF) > 0x80)
+        assertEquals(0x80, (warm ushr 8) and 0xFF)
+        assertTrue((warm and 0xFF) < 0x80)
+
+        // Cool temperature boosts B, reduces R
+        val cool = ColorMathHelper.applyColorGrading(midGray, 1f, 1f, 1f, -1.0f, 0.0f, 0.0f)
+        assertTrue(((cool ushr 16) and 0xFF) < 0x80)
+        assertTrue((cool and 0xFF) > 0x80)
+
+        // Positive tint (Magenta) reduces G and boosts R/B; negative tint (Green) boosts G
+        val magenta = ColorMathHelper.applyColorGrading(midGray, 1f, 1f, 1f, 0.0f, 1.0f, 0.0f)
+        assertTrue(((magenta ushr 8) and 0xFF) < 0x80)
+        assertTrue(((magenta ushr 16) and 0xFF) > 0x80)
+
+        val green = ColorMathHelper.applyColorGrading(midGray, 1f, 1f, 1f, 0.0f, -1.0f, 0.0f)
+        assertTrue(((green ushr 8) and 0xFF) > 0x80)
+        assertTrue(((green ushr 16) and 0xFF) < 0x80)
+
+        // hasColorGrading detects each new parameter individually
+        assertTrue(ColorMathHelper.hasColorGrading(1f, 1f, 1f, 0.1f, 0f, 0f))
+        assertTrue(ColorMathHelper.hasColorGrading(1f, 1f, 1f, 0f, -0.1f, 0f))
+        assertTrue(ColorMathHelper.hasColorGrading(1f, 1f, 1f, 0f, 0f, 5f))
     }
 }

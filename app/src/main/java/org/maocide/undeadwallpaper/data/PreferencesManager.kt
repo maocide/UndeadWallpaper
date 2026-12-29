@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.data
 
 import org.maocide.undeadwallpaper.model.PlaybackMode
@@ -92,9 +95,23 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
 
         const val KEY_SEEN_EPOCH_VIDEO_THEME = "seen_epoch_video_theme"
         const val FEATURE_EPOCH_VIDEO_THEME = 1
+        const val KEY_SEEN_EPOCH_VIDEO_COLOR = "seen_epoch_video_color"
+        const val FEATURE_EPOCH_VIDEO_COLOR = 1
+        const val KEY_LAST_VIDEO_SETTINGS_TAB = "last_video_settings_tab"
+        const val VIDEO_SETTINGS_TAB_POSITIONING = 0
+        const val VIDEO_SETTINGS_TAB_COLOR = 1
+        const val VIDEO_SETTINGS_TAB_THEME = 2
 
         // Transient State for ConfigCRC
         private var transientIsUndead = false
+
+        /**
+         * Guards every operation on the checksum keys.
+         *
+         * Reading or writing them has to be one step. It is process-wide because the engine, the
+         * UI and the file manager each hold their own instance over the same preferences file.
+         */
+        private val sealLock = Any()
     }
 
     init {
@@ -103,63 +120,69 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
     }
 
     private fun migrateIntegritySeal() {
-        val hasHardwareKey = checksumHelper.hasHardwareKey()
-        val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
-        val hasChecksum = storedChecksum != null
+        synchronized(sealLock) {
+            val hasHardwareKey = checksumHelper.hasHardwareKey()
+            val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
+            val hasChecksum = storedChecksum != null
 
-        when (hasHardwareKey to hasChecksum) {
-            false to false -> {
-                // Clean install OR stripped key+seal: never adopt unverified XML keys.
-                // Wipe any unsealed config keys, generate a fresh hardware key, and seal a clean slate.
-                resetCorruptedPrefs()
-            }
-
-            true to true -> {
-                // Normal Steady State
-                val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-                val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-                if (!checksumHelper.verifyChecksum(playlistJson, activeUri, storedChecksum)) {
-                    FileLogger.e(TAG, "Config checksum mismatch on boot, restoring defaults.")
+            when (hasHardwareKey to hasChecksum) {
+                false to false -> {
+                    // Clean install OR stripped key+seal: never adopt unverified XML keys.
+                    // Wipe any unsealed config keys, generate a fresh hardware key, and seal a clean slate.
                     resetCorruptedPrefs()
                 }
-            }
 
-            true to false -> {
-                // Unverified migration state
-                FileLogger.e(TAG, "Config checksum missing on migration, resetting state.")
-                resetCorruptedPrefs()
-            }
+                true to true -> {
+                    // Normal Steady State
+                    val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+                    val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
+                    if (!checksumHelper.verifyChecksum(playlistJson, activeUri, storedChecksum)) {
+                        FileLogger.e(TAG, "Config checksum mismatch on boot, restoring defaults.")
+                        resetCorruptedPrefs()
+                    }
+                }
 
-            false to true -> {
-                // Orphaned configuration state
-                FileLogger.e(TAG, "Unrecognized configuration state, restoring defaults.")
-                resetCorruptedPrefs()
+                true to false -> {
+                    // Unverified migration state
+                    FileLogger.e(TAG, "Config checksum missing on migration, resetting state.")
+                    resetCorruptedPrefs()
+                }
+
+                false to true -> {
+                    // Orphaned configuration state
+                    FileLogger.e(TAG, "Unrecognized configuration state, restoring defaults.")
+                    resetCorruptedPrefs()
+                }
             }
         }
     }
 
     private fun updateSeal() {
-        val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-        val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-        val checksum = checksumHelper.computeChecksum(playlistJson, activeUri)
-        sharedPrefs.edit(commit = true) {
-            putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+        synchronized(sealLock) {
+            val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+            val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
+            val checksum = checksumHelper.computeChecksum(playlistJson, activeUri)
+            sharedPrefs.edit(commit = true) {
+                putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+            }
         }
     }
 
     private fun resetCorruptedPrefs() {
-        sharedPrefs.edit(commit = true) {
-            remove(KEY_PLAYLIST_SETTINGS)
-            remove(KEY_VIDEO_URI)
-            remove(KEY_ANCHOR_VIDEO_URI)
-            remove(KEY_ACTIVE_PAGE)
-            remove(ConfigChecksumHelper.KEY_CONFIG_CRC)
-        }
-        cachedPlaylistSettingsString = null
-        cachedPlaylistSettings = null
+        synchronized(sealLock) {
+            sharedPrefs.edit(commit = true) {
+                remove(KEY_PLAYLIST_SETTINGS)
+                remove(KEY_VIDEO_URI)
+                remove(KEY_ANCHOR_VIDEO_URI)
+                remove(KEY_ACTIVE_PAGE)
+                remove(ConfigChecksumHelper.KEY_CONFIG_CRC)
+            }
+            cachedPlaylistSettingsString = null
+            cachedPlaylistSettings = null
 
-        checksumHelper.generateHardwareKey()
-        updateSeal()
+            checksumHelper.generateHardwareKey()
+            updateSeal()
+        }
     }
 
     private fun migrateParallaxSettings() {
@@ -176,44 +199,48 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
      * the cache is updated/invalidated by the save method.
      */
     fun getPlaylistSettings(): List<VideoSettings> {
-        val jsonString = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-        val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-        val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
+        synchronized(sealLock) {
+            val jsonString = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+            val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
+            val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
 
-        if (!checksumHelper.verifyChecksum(jsonString, activeUri, storedChecksum)) {
-            FileLogger.e(TAG, "Playlist checksum mismatch, restoring defaults.")
-            resetCorruptedPrefs()
-            return emptyList()
-        }
+            if (!checksumHelper.verifyChecksum(jsonString, activeUri, storedChecksum)) {
+                FileLogger.e(TAG, "Playlist checksum mismatch, restoring defaults.")
+                resetCorruptedPrefs()
+                return emptyList()
+            }
 
-        if (jsonString.isNullOrBlank()) {
-            cachedPlaylistSettingsString = null
-            cachedPlaylistSettings = null
-            return emptyList()
-        }
-        val cachedSettings = cachedPlaylistSettings
-        if (jsonString == cachedPlaylistSettingsString && cachedSettings != null) {
-            return cachedSettings
-        }
-        return try {
-            val decoded = jsonParser.decodeFromString<List<VideoSettings>>(jsonString)
-            cachedPlaylistSettingsString = jsonString
-            cachedPlaylistSettings = decoded
-            decoded
-        } catch (_: Exception) {
-            emptyList()
+            if (jsonString.isNullOrBlank()) {
+                cachedPlaylistSettingsString = null
+                cachedPlaylistSettings = null
+                return emptyList()
+            }
+            val cachedSettings = cachedPlaylistSettings
+            if (jsonString == cachedPlaylistSettingsString && cachedSettings != null) {
+                return cachedSettings
+            }
+            return try {
+                val decoded = jsonParser.decodeFromString<List<VideoSettings>>(jsonString)
+                cachedPlaylistSettingsString = jsonString
+                cachedPlaylistSettings = decoded
+                decoded
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
     }
 
     fun savePlaylistSettings(playlist: List<VideoSettings>) {
-        val jsonString = jsonParser.encodeToString(playlist)
-        cachedPlaylistSettingsString = jsonString
-        cachedPlaylistSettings = playlist
-        val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-        val checksum = checksumHelper.computeChecksum(jsonString, activeUri)
-        sharedPrefs.edit(commit = true) {
-            putString(KEY_PLAYLIST_SETTINGS, jsonString)
-            putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+        synchronized(sealLock) {
+            val jsonString = jsonParser.encodeToString(playlist)
+            cachedPlaylistSettingsString = jsonString
+            cachedPlaylistSettings = playlist
+            val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
+            val checksum = checksumHelper.computeChecksum(jsonString, activeUri)
+            sharedPrefs.edit(commit = true) {
+                putString(KEY_PLAYLIST_SETTINGS, jsonString)
+                putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+            }
         }
     }
 
@@ -226,14 +253,16 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
     }
 
     fun updateVideoSettings(fileName: String, updater: (VideoSettings) -> VideoSettings) {
-        val currentList = getPlaylistSettings().toMutableList()
-        val index = currentList.indexOfFirst { it.fileName == fileName }
-        if (index != -1) {
-            currentList[index] = updater(currentList[index])
-        } else {
-            currentList.add(updater(VideoSettings(fileName)))
+        synchronized(sealLock) {
+            val currentList = getPlaylistSettings().toMutableList()
+            val index = currentList.indexOfFirst { it.fileName == fileName }
+            if (index != -1) {
+                currentList[index] = updater(currentList[index])
+            } else {
+                currentList.add(updater(VideoSettings(fileName)))
+            }
+            savePlaylistSettings(currentList)
         }
-        savePlaylistSettings(currentList)
     }
 
     fun getVideoSettings(fileName: String): VideoSettings {
@@ -248,15 +277,17 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
      * @param uri The URI of the video to save.
      */
     fun saveActiveVideoUri(uri: String) {
-        if (uri.isBlank() || uri == "null") {
-            FileLogger.w(TAG, "Attempted to save invalid URI string: '$uri', ignoring.")
-            return
-        }
-        val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-        val checksum = checksumHelper.computeChecksum(playlistJson, uri)
-        sharedPrefs.edit(commit = true) {
-            putString(KEY_VIDEO_URI, uri)
-            putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+        synchronized(sealLock) {
+            if (uri.isBlank() || uri == "null") {
+                FileLogger.w(TAG, "Attempted to save invalid URI string: '$uri', ignoring.")
+                return
+            }
+            val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+            val checksum = checksumHelper.computeChecksum(playlistJson, uri)
+            sharedPrefs.edit(commit = true) {
+                putString(KEY_VIDEO_URI, uri)
+                putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+            }
         }
     }
 
@@ -265,12 +296,14 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
      * and updates the configuration checksum synchronously.
      */
     fun clearActiveVideoUri() {
-        val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-        val checksum = checksumHelper.computeChecksum(playlistJson, null)
-        sharedPrefs.edit(commit = true) {
-            remove(KEY_VIDEO_URI)
-            remove(KEY_ANCHOR_VIDEO_URI)
-            putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+        synchronized(sealLock) {
+            val playlistJson = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+            val checksum = checksumHelper.computeChecksum(playlistJson, null)
+            sharedPrefs.edit(commit = true) {
+                remove(KEY_VIDEO_URI)
+                remove(KEY_ANCHOR_VIDEO_URI)
+                putString(ConfigChecksumHelper.KEY_CONFIG_CRC, checksum)
+            }
         }
     }
 
@@ -280,16 +313,18 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
      * @return The saved video URI, or null if not found.
      */
     fun getActiveVideoUri(): String? {
-        val jsonString = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
-        val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
-        val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
+        synchronized(sealLock) {
+            val jsonString = sharedPrefs.getString(KEY_PLAYLIST_SETTINGS, null)
+            val activeUri = sharedPrefs.getString(KEY_VIDEO_URI, null)
+            val storedChecksum = sharedPrefs.getString(ConfigChecksumHelper.KEY_CONFIG_CRC, null)
 
-        if (!checksumHelper.verifyChecksum(jsonString, activeUri, storedChecksum)) {
-            FileLogger.e(TAG, "Active URI checksum mismatch, restoring defaults.")
-            resetCorruptedPrefs()
-            return sharedPrefs.getString(KEY_VIDEO_URI, null)
+            if (!checksumHelper.verifyChecksum(jsonString, activeUri, storedChecksum)) {
+                FileLogger.e(TAG, "Active URI checksum mismatch, restoring defaults.")
+                resetCorruptedPrefs()
+                return sharedPrefs.getString(KEY_VIDEO_URI, null)
+            }
+            return activeUri?.takeIf { it.isNotBlank() && it != "null" }
         }
-        return activeUri?.takeIf { it.isNotBlank() && it != "null" }
     }
 
     /**
@@ -339,22 +374,24 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
      * or extracted video colors; otherwise falls back to the active playing video.
      */
     fun resolveColorSourceSettings(): VideoSettings? {
-        val playlist = getPlaylistSettings()
-        if (playlist.isEmpty()) return null
+        synchronized(sealLock) {
+            val playlist = getPlaylistSettings()
+            if (playlist.isEmpty()) return null
 
-        val rawAnchor = sharedPrefs.getString(KEY_ANCHOR_VIDEO_URI, null)
-            ?.takeIf { it.isNotBlank() && it != "null" }
-        val rawActive = sharedPrefs.getString(KEY_VIDEO_URI, null)
-            ?.takeIf { it.isNotBlank() && it != "null" }
+            val rawAnchor = sharedPrefs.getString(KEY_ANCHOR_VIDEO_URI, null)
+                ?.takeIf { it.isNotBlank() && it != "null" }
+            val rawActive = sharedPrefs.getString(KEY_VIDEO_URI, null)
+                ?.takeIf { it.isNotBlank() && it != "null" }
 
-        val anchorFileName = (rawAnchor ?: rawActive)?.let { Uri.parse(it).lastPathSegment }
-        val activeFileName = rawActive?.let { Uri.parse(it).lastPathSegment }
+            val anchorFileName = (rawAnchor ?: rawActive)?.let { Uri.parse(it).lastPathSegment }
+            val activeFileName = rawActive?.let { Uri.parse(it).lastPathSegment }
 
-        val anchorSettings = anchorFileName?.let { name -> playlist.find { it.fileName == name } }
-        if (anchorSettings != null && (anchorSettings.customAccentColor != null || anchorSettings.primaryColor != null)) {
-            return anchorSettings
+            val anchorSettings = anchorFileName?.let { name -> playlist.find { it.fileName == name } }
+            if (anchorSettings != null && (anchorSettings.customAccentColor != null || anchorSettings.primaryColor != null)) {
+                return anchorSettings
+            }
+            return activeFileName?.let { name -> playlist.find { it.fileName == name } }
         }
-        return activeFileName?.let { name -> playlist.find { it.fileName == name } }
     }
 
 
@@ -513,6 +550,13 @@ class PreferencesManager(private val context: Context, prefsName: String = PREFS
 
     fun setAccordionSeenEpoch(key: String, epoch: Int) {
         sharedPrefs.edit { putInt(key, epoch) }
+    }
+
+    fun getLastVideoSettingsTab(): Int =
+        sharedPrefs.getInt(KEY_LAST_VIDEO_SETTINGS_TAB, VIDEO_SETTINGS_TAB_POSITIONING)
+
+    fun setLastVideoSettingsTab(tabIndex: Int) {
+        sharedPrefs.edit { putInt(KEY_LAST_VIDEO_SETTINGS_TAB, tabIndex) }
     }
 }
 

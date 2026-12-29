@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.ui
 
 import org.maocide.undeadwallpaper.databinding.FragmentSettingsBinding
@@ -194,7 +197,7 @@ class SettingsFragment : Fragment() {
         ).apply {
             setup()
         }
-        syncPlaylistThemeNewBadge(animateDismiss = false)
+        syncPlaylistNewBadge(animateDismiss = false)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -641,7 +644,7 @@ class SettingsFragment : Fragment() {
                     it is BottomSheetDialogFragment && it.isAdded && !it.isRemoving && it != f
                 }
                 if (!hasActiveSheet) {
-                    syncPlaylistThemeNewBadge(animateDismiss = true)
+                    syncPlaylistNewBadge(animateDismiss = true)
                     videoPreviewController?.refreshTransforms(forceRedraw = true)
                     previewFsm.processEvent(PreviewFsm.PreviewEvent.SheetVisibilityChanged(isOccluded = false))
                 }
@@ -651,34 +654,18 @@ class SettingsFragment : Fragment() {
         childFragmentManager.registerFragmentLifecycleCallbacks(callbacks, false)
     }
 
-    private fun syncPlaylistThemeNewBadge(animateDismiss: Boolean) {
-        val badge = _binding?.badgeNewPlaylistTheme ?: return
-        val seenEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_THEME)
+    private fun syncPlaylistNewBadge(animateDismiss: Boolean) {
+        val badge = _binding?.badgeNewPlaylist ?: return
+        val seenThemeEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_THEME)
+        val seenColorEpoch = preferencesManager.getAccordionSeenEpoch(PreferencesManager.KEY_SEEN_EPOCH_VIDEO_COLOR)
         val shouldShow = AccordionController.shouldShowNewBadge(
-            seenEpoch = seenEpoch,
+            seenEpoch = seenThemeEpoch,
             featureEpoch = PreferencesManager.FEATURE_EPOCH_VIDEO_THEME
+        ) || AccordionController.shouldShowNewBadge(
+            seenEpoch = seenColorEpoch,
+            featureEpoch = PreferencesManager.FEATURE_EPOCH_VIDEO_COLOR
         )
-        if (shouldShow) {
-            if (badge.visibility != View.VISIBLE) {
-                badge.visibility = View.VISIBLE
-                badge.alpha = 1f
-                badge.scaleX = 1f
-                badge.scaleY = 1f
-                badge.rotation = AccordionController.computeRandomStampRotation()
-            }
-        } else if (badge.visibility == View.VISIBLE) {
-            if (animateDismiss) {
-                badge.animate()
-                    .alpha(0f)
-                    .scaleX(0.7f)
-                    .scaleY(0.7f)
-                    .setDuration(AccordionController.ANIMATION_DURATION_MS)
-                    .withEndAction { badge.visibility = View.GONE }
-                    .start()
-            } else {
-                badge.visibility = View.GONE
-            }
-        }
+        AccordionController.applyNewBadgeState(badge = badge, visible = shouldShow, animateDismiss = animateDismiss)
     }
 
     private fun setupBrainsEasterEgg() {

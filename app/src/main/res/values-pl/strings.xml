@@ -52,6 +52,9 @@
     <string name="brightness">Jasność</string>
     <string name="contrast">Kontrast</string>
     <string name="saturation">Nasycenie</string>
+    <string name="temperature">Temperatura</string>
+    <string name="tint">Zabarwienie</string>
+    <string name="hue">Barwa</string>
     <string name="reset">Resetuj</string>
     <string name="reset_all">Resetuj wszystko</string>
     <string name="rotation">Obrócenie</string>

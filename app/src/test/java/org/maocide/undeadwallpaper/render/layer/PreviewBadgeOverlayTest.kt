@@ -1,9 +1,12 @@
-package org.maocide.undeadwallpaper.service
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
+package org.maocide.undeadwallpaper.render.layer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.maocide.undeadwallpaper.service.PreviewBadgeOverlay.Companion.calculateBadgeBounds
+import org.maocide.undeadwallpaper.render.layer.PreviewBadgeOverlay.Companion.calculateBadgeBounds
 
 class PreviewBadgeOverlayTest {
 

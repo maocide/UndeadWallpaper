@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2025-2026 maocide
+
 package org.maocide.undeadwallpaper.service
 
 import org.maocide.undeadwallpaper.BuildConfig
@@ -6,10 +9,12 @@ import org.maocide.undeadwallpaper.data.PlaylistManager
 import org.maocide.undeadwallpaper.data.PreferencesManager
 import org.maocide.undeadwallpaper.data.VideoFileManager
 import org.maocide.undeadwallpaper.model.BackdropMode
+import org.maocide.undeadwallpaper.model.BufferConfig
 import org.maocide.undeadwallpaper.model.PlaybackMode
-import org.maocide.undeadwallpaper.model.ScalingMode
 import org.maocide.undeadwallpaper.model.StartTime
 import org.maocide.undeadwallpaper.model.StatusBarColor
+import org.maocide.undeadwallpaper.render.ClipSpec
+import org.maocide.undeadwallpaper.render.FrameClipRing
 import org.maocide.undeadwallpaper.render.RenderGeometryCalculator
 import org.maocide.undeadwallpaper.utils.ColorMathHelper
 import org.maocide.undeadwallpaper.utils.FileLogger
@@ -66,13 +71,15 @@ import org.maocide.undeadwallpaper.event.WallpaperEvent
 import org.maocide.undeadwallpaper.event.WallpaperEventBus
 import org.maocide.undeadwallpaper.input.WallpaperGestureManager
 import org.maocide.undeadwallpaper.model.VideoSettings
-import org.maocide.undeadwallpaper.kinetic.KineticDeltas
 import org.maocide.undeadwallpaper.kinetic.KineticTransformPipeline
 import org.maocide.undeadwallpaper.model.KineticEffectType
 
 
 import kotlin.math.log
-import kotlin.random.Random
+import org.maocide.undeadwallpaper.player.WallpaperPlayer
+import org.maocide.undeadwallpaper.player.WallpaperPlayerListener
+import org.maocide.undeadwallpaper.player.BufferPolicyCalculator
+import org.maocide.undeadwallpaper.render.GLVideoRenderer
 
 
 class UndeadWallpaperService : WallpaperService() {
@@ -94,9 +101,15 @@ class UndeadWallpaperService : WallpaperService() {
         private val prefs by lazy { PreferencesManager(baseContext) }
         private val playlistManager by lazy { PlaylistManager(baseContext, prefs) }
         private val videoFileManager by lazy { VideoFileManager(baseContext) }
-        private lateinit var currentScalingMode: ScalingMode
 
-        private val wallpaperPlayer = WallpaperPlayer(baseContext, this)
+        // Links each video frame to its clip. Lives as long as the engine, so what it learns about the
+        // device's timestamps survives surface changes.
+        private val frameClips = FrameClipRing<ClipSpec>()
+
+        // Clips currently bound to the player, in playback order. Main thread only.
+        private var boundClips: List<ClipSpec> = emptyList()
+
+        private val wallpaperPlayer = WallpaperPlayer(baseContext, frameClips, this)
         private val fsm = EngineFSM(baseContext)
 
         private fun processEvent(event: EngineEvent) {
@@ -109,6 +122,7 @@ class UndeadWallpaperService : WallpaperService() {
 
                 is EngineEffect.ApplyPlayWhenReady -> wallpaperPlayer.setPlayWhenReadyAsync(effect.play)
                 is EngineEffect.StartThanatosis -> handleThanatosis(effect.cause, effect.isZeroDecoder)
+                is EngineEffect.RestoreThanatosis -> restoreThanatosis(effect.cause, effect.isZeroDecoder)
                 is EngineEffect.StartRelease -> {
                     renderer?.setThanatosisZeroDecoder(false)
                     releasePlayer()
@@ -134,8 +148,6 @@ class UndeadWallpaperService : WallpaperService() {
             frameRateController.clearParallaxBoost()
             frameRateController.onPlaybackCleared()
             ambientBackdropJob?.cancel()
-            lastAmbientVideoUri = ""
-            renderer?.setAmbientBackdrop(null)
             syncFrameRate()
 
             if (isZeroDecoder || wallpaperPlayer.getPlayerInstance() == null) {
@@ -159,55 +171,88 @@ class UndeadWallpaperService : WallpaperService() {
                 }
             } else {
                 // Type A: Media/container corruption with healthy VPU.
-                // Reset renderer transforms so the fallback static loop fills the screen cleanly
-                // using the current display brightness scaling.
-                val effectiveLumaScale = computeEffectiveLumaScale()
-                val thanatosisBrightness =
-                    (1.0f * effectiveLumaScale) + (-100.0f * (1.0f - effectiveLumaScale))
-
                 renderer?.setThanatosisZeroDecoder(false)
-                renderer?.publishTransforms(
-                    scalingMode = ScalingMode.FILL,
-                    translateX = 0f,
-                    translateY = 0f,
-                    zoom = 1.0f,
-                    rotation = 0f,
-                    brightness = thanatosisBrightness,
-                    contrast = 1.0f,
-                    saturation = 1.0f,
-                    flipHorizontal = false,
-                    flipVertical = false,
-                    backdropMode = BackdropMode.SOLID_COLOR,
-                    clearR = 0f,
-                    clearG = 0f,
-                    clearB = 0f
-                )
-
-                // Loop raw thanatosis_static.mp4 directly via ExoPlayer without disk allocation.
-                val thanatosisUri = RawResourceDataSource.buildRawResourceUri(R.raw.thanatosis_static)
-                loadedVideoUriString = thanatosisUri.toString()
-
                 thanatosisJob = serviceScope.launch {
                     playerReleaseJob?.join()
                     if (!isActive || wallpaperPlayer.getPlayerInstance() == null) return@launch
-
-                    wallpaperPlayer.setPlayWhenReadyAsync(false)
-
-                    val dataSourceFactory = DefaultDataSource.Factory(baseContext)
-                    val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(thanatosisUri)
-                        .setMediaId(thanatosisUri.toString())
-                        .build()
-                    val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
-
-                    wallpaperPlayer.setRepeatModeAsync(Player.REPEAT_MODE_ALL)
-                    wallpaperPlayer.setMediaSourcesAsync(listOf(mediaSource))
-                    wallpaperPlayer.seekToAsync(0, 0L)
-                    wallpaperPlayer.prepareAsync()
-                    wallpaperPlayer.setPlayWhenReadyAsync(isVisible)
+                    playThanatosisClip()
                 }
             }
+        }
+
+        /**
+         * Shows Thanatosis again after its display was released (surface recreated, preview shown
+         * again, GL lost). Same type as before; never loads a user video.
+         */
+        @OptIn(UnstableApi::class)
+        private fun restoreThanatosis(cause: String, isZeroDecoder: Boolean) {
+            FileLogger.w(TAG, "Restoring THANATOSIS display. Cause: $cause, ZeroDecoder: $isZeroDecoder")
+            if (isZeroDecoder) {
+                handleThanatosis(cause, isZeroDecoder = true)
+                return
+            }
+
+            // Type A needs a decoder on the current surface. Without one, the next surface restores it.
+            val holder = surfaceHolder
+            if (holder == null || !holder.surface.isValid) {
+                FileLogger.w(TAG, "No valid surface yet; Thanatosis will be restored when it is created.")
+                return
+            }
+            if (renderer == null) {
+                createAndAttachRenderer(holder)
+            }
+            renderer?.setThanatosisZeroDecoder(false)
+
+            playerSetupJob?.cancel()
+            thanatosisJob?.cancel()
+            transitionJob?.cancel()
+            thanatosisJob = serviceScope.launch {
+                val built = buildPlayerOnVideoSurface(
+                    playbackMode = PlaybackMode.LOOP,
+                    bufferConfig = BufferConfig.DEFAULT,
+                    stillWanted = { fsm.state.let { it is EngineState.Thanatosis && !it.isReleased } }
+                )
+                if (!built) return@launch
+                playThanatosisClip()
+            }
+        }
+
+        /**
+         * Loops the bundled static clip on the current player, with a neutral look of its own so no
+         * playlist clip's settings can end up on it.
+         */
+        @OptIn(UnstableApi::class)
+        private fun playThanatosisClip() {
+            // Loop raw thanatosis_static.mp4 directly via ExoPlayer without disk allocation.
+            val thanatosisUri = RawResourceDataSource.buildRawResourceUri(R.raw.thanatosis_static)
+            loadedVideoUriString = thanatosisUri.toString()
+
+            val thanatosisClip = ClipSpec(
+                uri = loadedVideoUriString,
+                settings = VideoSettings(
+                    fileName = loadedVideoUriString,
+                    backdropMode = BackdropMode.SOLID_COLOR,
+                    backdropColor = Color.BLACK
+                )
+            )
+            boundClips = listOf(thanatosisClip)
+            renderer?.setFallbackClip(thanatosisClip)
+
+            wallpaperPlayer.setPlayWhenReadyAsync(false)
+
+            val dataSourceFactory = DefaultDataSource.Factory(baseContext)
+            val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
+            val mediaItem = MediaItem.Builder()
+                .setUri(thanatosisUri)
+                .setMediaId(thanatosisClip.uri)
+                .setTag(thanatosisClip)
+                .build()
+            val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
+
+            wallpaperPlayer.setRepeatModeAsync(Player.REPEAT_MODE_ALL)
+            wallpaperPlayer.setMediaSourcesAsync(listOf(mediaSource), startPositionMs = 0L)
+            wallpaperPlayer.prepareAsync()
+            wallpaperPlayer.setPlayWhenReadyAsync(isVisible)
         }
 
         /**
@@ -252,8 +297,9 @@ class UndeadWallpaperService : WallpaperService() {
 
         private var currentPlaybackMode = PlaybackMode.LOOP
 
+        // Also written from the playback thread in onMediaItemTransition.
+        @Volatile
         private var loadedVideoUriString = ""
-        private var lastAmbientVideoUri = ""
         private var hasPlaybackCompleted = false
 
         private val frameRateController = SurfaceFrameRateController(
@@ -296,18 +342,13 @@ class UndeadWallpaperService : WallpaperService() {
 
         // Touch Interaction State
         private var isCurrentlyListeningForTouch = true // Engine onCreate defaults to true
-        private val parallaX: Float = 0.5f - (Random.nextFloat() * 0.30f - 0.15f)
 
         private var surfaceWidth = 0
         private var surfaceHeight = 0
-        private val currentKineticDeltas = KineticDeltas()
 
         private val kineticPipeline = KineticTransformPipeline(
             onDeltasUpdated = { deltas ->
-                currentKineticDeltas.copyFrom(deltas)
-                if (renderer?.isTransitioning() != true && fsm.state is EngineState.Ready) {
-                    renderer?.publishKineticDeltas(currentKineticDeltas)
-                }
+                renderer?.publishKineticDeltas(deltas)
             },
             requestRender = {
                 renderer?.requestRender()
@@ -382,31 +423,63 @@ class UndeadWallpaperService : WallpaperService() {
             }
         }
 
+        /**
+         * Binds the gapless chunk that starts at the current clip. Every media item carries its [ClipSpec],
+         * which is how GL later knows which settings belong to which frame.
+         */
         @OptIn(UnstableApi::class)
         private suspend fun bindPlaylistToPlayer(keepCurrentPlayback: Boolean) {
             val dataSourceFactory = DefaultDataSource.Factory(baseContext)
             val mediaSourceFactory = ProgressiveMediaSource.Factory(dataSourceFactory)
 
-            val mediaUri = getMediaUri() ?: return
+            if (getMediaUri() == null) return
+
+            // Read before replacing the sources: that resets the player's position.
+            val point = if (keepCurrentPlayback) wallpaperPlayer.getPlaybackPointSuspend() else null
+            val currentUri = point?.mediaId ?: loadedVideoUriString
+            val startPositionMs = point?.positionMs ?: playheadTime
+
+            // The seal covers the playlist and the URI, not the file behind it. A file that no longer has
+            // its imported size was replaced or damaged: never play it, and never pick another one.
+            if (!playlistManager.matchesImportedSize(currentUri)) {
+                FileLogger.e(TAG, "Active video no longer matches its imported size. Entering Thanatosis.")
+                processEvent(EngineEvent.EnterThanatosis("ACTIVE_VIDEO_MODIFIED", isZeroDecoder = false))
+                return
+            }
 
             val playlistUris = playlistManager.getPlaylistUris()
 
-            // Hybrid Gapless Batching:
-            // Fetch the chunk of consecutive URIs that share identical visual settings.
-            val chunkUris = playlistManager.getGaplessChunkUris(loadedVideoUriString, currentPlaybackMode, playlistUris)
+            // While frames can be matched to their clip, the whole sequence plays in one gapless chunk.
+            // On devices where they can't, a chunk stops where the visual settings change.
+            val chunkUris = playlistManager.getGaplessChunkUris(
+                currentUri = currentUri,
+                playbackMode = currentPlaybackMode,
+                useTimestampSync = frameClips.state != FrameClipRing.State.UNSUPPORTED,
+                playlistUris = playlistUris
+            )
 
-            // If the chunk is empty for some reason, fallback to the single mediaUri
-            val urisToLoad = if (chunkUris.isNotEmpty()) chunkUris else listOf(loadedVideoUriString)
+            // If the chunk is empty for some reason, fallback to the single current clip
+            val urisToLoad = chunkUris.ifEmpty { listOf(currentUri) }
 
-            val mediaSources = urisToLoad.map { uriStr ->
-                val parsedUri = uriStr.toUri()
-                val mediaItem = MediaItem.Builder().setUri(parsedUri).setMediaId(uriStr).build()
+            val previousClips = boundClips
+            val clips = urisToLoad.map { uri ->
+                ClipSpec(uri = uri, settings = getSettingsForUri(uri)).apply {
+                    backdrop = previousClips.firstOrNull { it.uri == uri }?.backdrop
+                }
+            }
+
+            val mediaSources = clips.map { clip ->
+                val mediaItem = MediaItem.Builder()
+                    .setUri(clip.uri.toUri())
+                    .setMediaId(clip.uri)
+                    .setTag(clip)
+                    .build()
                 mediaSourceFactory.createMediaSource(mediaItem)
             }
 
             // Full-Playlist Loop Optimization:
-            // If the chunk we built contains every video in the playlist, they all share settings!
-            // We can safely enable ExoPlayer's internal REPEAT_MODE_ALL. This gives perfect gapless looping
+            // If the chunk we built contains every video in the playlist,
+            // we can safely enable ExoPlayer's internal REPEAT_MODE_ALL. This gives perfect gapless looping
             // without ever hitting STATE_ENDED and incurring the manual flush pause.
             val canLoopAll = currentPlaybackMode == PlaybackMode.LOOP_ALL
                     && playlistUris.isNotEmpty() && chunkUris.size == playlistUris.size
@@ -424,14 +497,11 @@ class UndeadWallpaperService : WallpaperService() {
                 wallpaperPlayer.setRepeatModeAsync(Player.REPEAT_MODE_OFF)
             }
 
-            wallpaperPlayer.setMediaSourcesAsync(mediaSources)
+            boundClips = clips
+            renderer?.setFallbackClip(clips.first())
+            onClipActive(clips.first())
 
-            val pos = if (keepCurrentPlayback) {
-                wallpaperPlayer.getCurrentPositionSuspend()
-            } else {
-                playheadTime
-            }
-            wallpaperPlayer.seekToAsync(0, pos)
+            wallpaperPlayer.setMediaSourcesAsync(mediaSources, startPositionMs)
 
             // If the player died from a background buffer error on the deleted file,
             // setMediaSources won't automatically restart it. We MUST call prepare!
@@ -463,7 +533,13 @@ class UndeadWallpaperService : WallpaperService() {
                     when (event) {
                         is WallpaperEvent.VideoUriChanged -> {
                             FileLogger.i(TAG, "Event received: Video uri changed, full re-initialization requested.")
-                            requestReinitOrDeferWhileHidden("Video uri changed")
+                            resetPlaybackTimeline()
+                            if (!isVisible) {
+                                FileLogger.i(TAG, "Video uri changed while hidden: releasing stale player and deferring init until visible.")
+                                loadedVideoUriString = ""
+                            }
+                            // The only event allowed to leave Thanatosis: the user picked a video.
+                            processEvent(EngineEvent.UserVideoSelected(isVisible))
                             if (isVisible) notifyColorsChanged()
                         }
 
@@ -504,8 +580,11 @@ class UndeadWallpaperService : WallpaperService() {
                             } else {
                                 val activeFileName = loadedVideoUriString.toUri().lastPathSegment
                                 if (activeFileName == event.fileName) {
-                                    refreshRenderer()
-                                    renderer?.requestRender()
+                                    activeBoundClip()?.let { clip ->
+                                        clip.settings = getSettingsForUri(clip.uri)
+                                        onClipActive(clip)
+                                        renderer?.requestRender()
+                                    }
                                 }
                             }
                         }
@@ -523,6 +602,8 @@ class UndeadWallpaperService : WallpaperService() {
                                 frameRateController.resetParallaxTracking()
                                 renderer?.setParallaxOffset(0f)
                             }
+                            // Parallax can uncover a backdrop that wasn't needed before.
+                            activeBoundClip()?.let { loadBackdrops(it) }
                         }
                     }
                 }
@@ -560,17 +641,14 @@ class UndeadWallpaperService : WallpaperService() {
 
                 FileLogger.i(TAG, "Transitioning across boundary to: $nextUriString")
 
-                // Lock out manual/parallax/kinetic render requests and stop active somatic animations
-                // BEFORE updating loadedVideoUriString so outgoing frames never latch incoming settings
+                // Hold redraws and stop touch effects until the next chunk shows its first frame.
+                // This matters where frames can't be matched to their clip.
                 renderer?.setIsTransitioning(true)
                 kineticPipeline.reset()
 
                 // Now update the state
                 updateActiveVideoState(nextUriString)
                 resetPlaybackTimeline()
-
-                // Stage the new video's matrix transforms BEFORE ExoPlayer prepares and pushes the first frame
-                refreshRenderer()
 
                 // ALWAYS Hot-swap via Chunking! (bindPlaylistToPlayer handles setMediaSources + seek + prepare)
                 bindPlaylistToPlayer(keepCurrentPlayback = false)
@@ -603,55 +681,50 @@ class UndeadWallpaperService : WallpaperService() {
             return effectiveLumaScale
         }
 
+        private fun activeBoundClip(): ClipSpec? = boundClips.firstOrNull { it.uri == loadedVideoUriString }
+
         /**
-         * Uses the VideoSettings of the current uri to recompute matrix/uniforms on GL Renderer
-         * It is done here to be as late and synced to playback as possible.
+         * Updates what follows the playing clip outside of GL: frame-rate vote and backdrop loading.
+         * GL itself never waits for this; it takes the clip from the frame. Main thread only.
          */
-        private fun refreshRenderer() {
-            if (loadedVideoUriString.isBlank()) return
+        private fun onClipActive(clip: ClipSpec) {
+            frameRateController.onClipChanged(clip.uri, clip.settings.fps?.toFloat() ?: 0f)
+            loadBackdrops(clip)
+        }
 
-            val activeSettings = getSettingsForUri(loadedVideoUriString)
+        private fun needsBackdrop(clip: ClipSpec): Boolean =
+            clip.backdrop == null &&
+                    clip.settings.backdropMode == BackdropMode.AMBIENT_BLUR &&
+                    RenderGeometryCalculator.isBackdropPotentiallyVisible(
+                        settings = clip.settings,
+                        viewportWidth = surfaceWidth,
+                        viewportHeight = surfaceHeight,
+                        isParallaxEnabled = prefs.isParallaxEnabled() || kineticPipeline.isEnabled
+                    )
 
-            val w = activeSettings.width ?: 0
-            val h = activeSettings.height ?: 0
-            if (w > 0 && h > 0) {
-                renderer?.setVideoSize(w, h)
-            }
-
-            val effectiveLumaScale = computeEffectiveLumaScale()
-
-            currentScalingMode = activeSettings.scalingMode
-            renderer?.publishTransforms(activeSettings, currentKineticDeltas, effectiveLumaScale)
-
-            val targetUriForRate = loadedVideoUriString
-            val metadataFps = activeSettings.fps?.toFloat() ?: 0f
-            serviceScope.launch {
-                frameRateController.onClipChanged(targetUriForRate, metadataFps)
-            }
-
-            val isBackdropVisible = RenderGeometryCalculator.isBackdropPotentiallyVisible(
-                settings = activeSettings,
-                viewportWidth = surfaceWidth,
-                viewportHeight = surfaceHeight,
-                isParallaxEnabled = prefs.isParallaxEnabled() || kineticPipeline.isEnabled
-            )
-
-            if (activeSettings.backdropMode == BackdropMode.SOLID_COLOR || !isBackdropVisible) {
-                ambientBackdropJob?.cancel()
-                ambientBackdropJob = null
-                lastAmbientVideoUri = ""
-                renderer?.setAmbientBackdrop(null)
-            } else if (loadedVideoUriString != lastAmbientVideoUri) {
-                val targetUriString = loadedVideoUriString
-                lastAmbientVideoUri = targetUriString
-                ambientBackdropJob?.cancel()
-                ambientBackdropJob = serviceScope.launch {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        videoFileManager.getOrGenerateAmbientBackdrop(targetUriString)
+        /** Loads the backdrop of [clip] and of the one after it, so the next one is ready in time. */
+        private fun loadBackdrops(clip: ClipSpec) {
+            val index = boundClips.indexOf(clip)
+            if (index == -1) return // Late event from an earlier playlist
+            ambientBackdropJob?.cancel()
+            val next = boundClips[(index + 1) % boundClips.size]
+            ambientBackdropJob = serviceScope.launch {
+                for (target in setOf(clip, next)) {
+                    if (!needsBackdrop(target)) continue
+                    target.backdrop = withContext(Dispatchers.IO) {
+                        videoFileManager.getOrGenerateAmbientBackdrop(target.uri)
                     }
-                    renderer?.setAmbientBackdrop(bitmap)
-                    renderer?.requestRender()
+                    if (target === clip) renderer?.requestRender()
                 }
+            }
+        }
+
+        /** Called once when this device turns out not to return frame timestamps unchanged. */
+        private fun onClipIdentityUnsupported() {
+            serviceScope.launch {
+                if (fsm.state !is EngineState.Ready || boundClips.size <= 1) return@launch
+                FileLogger.w(TAG, "Frames can't be matched to clips here. Rebinding with same-settings chunks.")
+                bindPlaylistToPlayer(keepCurrentPlayback = true)
             }
         }
 
@@ -708,12 +781,6 @@ class UndeadWallpaperService : WallpaperService() {
             handleCriticalError(reason)
         }
 
-        @OptIn(UnstableApi::class)
-        override fun onVideoSizeChanged(width: Int, height: Int) {
-            // Send video size to Renderer for Matrix Calculation
-            renderer?.setVideoSize(width, height)
-        }
-
         override fun onVideoFrameRateChanged(mediaId: String, frameRate: Float) {
             serviceScope.launch {
                 frameRateController.onTrackFrameRateChanged(mediaId, frameRate)
@@ -744,14 +811,19 @@ class UndeadWallpaperService : WallpaperService() {
 
         @OptIn(UnstableApi::class)
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            // Track chunk advancement internally for optimized batching.
-            // Only refresh when the active URI actually changes so single-video LOOP repeats
-            // don't trigger redundant Playlist checks and GL matrix rebuilds.
-            val nextUriString = mediaItem?.mediaId
-            if (nextUriString != null && nextUriString != loadedVideoUriString) {
-                updateActiveVideoState(nextUriString)
-                // Sync GL renderer matrix and uniforms to the incoming chunk item without forcing a draw
-                refreshRenderer()
+            // Runs on the playback thread and not on the exact frame, so it never decides what GL shows.
+            if (mediaItem == null || mediaItem.mediaId == loadedVideoUriString) return
+            val clip = mediaItem.localConfiguration?.tag as ClipSpec
+            loadedVideoUriString = clip.uri
+
+            // Only used where frames can't be matched to their clip.
+            renderer?.setFallbackClip(clip)
+
+            // No notifyColorsChanged() here: system colours are reported on resume (onVisibilityChanged),
+            // never on a clip transition.
+            serviceScope.launch {
+                onClipActive(clip)
+                withContext(Dispatchers.IO) { prefs.saveActiveVideoUri(clip.uri) }
             }
         }
 
@@ -772,17 +844,8 @@ class UndeadWallpaperService : WallpaperService() {
 
             if (!prefs.isParallaxEnabled()) return
 
-            val distanceFromCenter = kotlin.math.abs(xOffset - 0.5f)
-
-            // Multiplier 1.0 at center, 0.0 at edges
-            val safeMultiplier = 1.0f - (distanceFromCenter * 2.0f)
-
-            val rOffset = parallaX - 0.5f
-
-            // Fade offset near boundaries
-            val safeCenter = 0.5f + (rOffset * safeMultiplier)
-
-            val shiftX = (safeCenter - xOffset) * prefs.getParallaxStrength()
+            // Centred: the middle page shows the video centred, outer pages shift evenly.
+            val shiftX = (0.5f - xOffset) * prefs.getParallaxStrength()
             renderer?.setParallaxOffset(shiftX)
             frameRateController.onParallaxOffset(shiftX)
         }
@@ -790,12 +853,15 @@ class UndeadWallpaperService : WallpaperService() {
         private fun createAndAttachRenderer(holder: SurfaceHolder) {
             renderer = GLVideoRenderer(
                 context = applicationContext,
-                initialPresentationTimeEnabled = frameRateController.isPresentationTimeEnabled
-            ) {
-                FileLogger.e(TAG, "GLVideoRenderer reported Context/Surface Lost! Forcing Engine Restart.")
-                processEvent(EngineEvent.HardwareFailure("GL Context Lost"))
-                processEvent(EngineEvent.InitializeRequested)
-            }
+                initialPresentationTimeEnabled = frameRateController.isPresentationTimeEnabled,
+                frameClips = frameClips,
+                onClipIdentityUnsupported = { onClipIdentityUnsupported() },
+                onGlContextLost = {
+                    FileLogger.e(TAG, "GLVideoRenderer reported Context/Surface Lost! Forcing Engine Restart.")
+                    processEvent(EngineEvent.HardwareFailure("GL Context Lost"))
+                    processEvent(EngineEvent.InitializeRequested)
+                }
+            )
             renderer?.setIsPreview(this.isPreview)
             renderer?.onSurfaceCreated(holder)
         }
@@ -837,6 +903,7 @@ class UndeadWallpaperService : WallpaperService() {
                 FileLogger.i(TAG, "Recreating GLVideoRenderer for valid SurfaceHolder during initialization.")
                 createAndAttachRenderer(holder)
             }
+            renderer?.setLumaScale(computeEffectiveLumaScale())
 
             FileLogger.i(TAG, "Initializing ExoPlayer...")
 
@@ -864,83 +931,22 @@ class UndeadWallpaperService : WallpaperService() {
             val activeSettings = prefs.getVideoSettings(fileName)
 
             playerSetupJob = serviceScope.launch {
-                // Serialize against any in-flight release and release the previous player sequentially
-                // BEFORE touching the GL surface or allocating a new ExoPlayer.
-                playerReleaseJob?.join()
-                if (wallpaperPlayer.getPlayerInstance() != null) {
-                    playheadTime = wallpaperPlayer.getCurrentPositionSuspend()
-                    wallpaperPlayer.releaseAsync().join()
-                }
-
-                // Await a valid GL Surface BEFORE creating ExoPlayer or calling prepareAsync()
-                // so MediaCodec never initializes headless on a PlaceholderSurface.
-                val finalSurface: android.view.Surface? = try {
-                    // Give it 3.0 seconds to provide an OpenGL surface, otherwise fail closed
-                    withTimeoutOrNull(3000L) {
-                        renderer?.waitForVideoSurface()
-                    } ?: run {
-                        FileLogger.w(TAG, "GL Surface timeout (3.0s)! Failing closed into Thanatosis Type B.")
-                        throw java.util.concurrent.TimeoutException("Surface wait timed out")
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) {
-                        ensureActive()
-                    }
-                    FileLogger.e(TAG, "GL Renderer failed to provide surface; entering software Thanatosis Type B.", e)
-                    val failedRenderer = renderer
-                    renderer = null
-                    failedRenderer?.release()
-                    withContext(NonCancellable + Dispatchers.IO) {
-                        failedRenderer?.awaitRelease(300L)
-                    }
-                    processEvent(EngineEvent.EnterThanatosis("GL Init Failed", isZeroDecoder = true))
-                    return@launch
-                }
-
-                // If this job was cancelled, video switch or anything, STOP.
-                if (!isActive) {
-                    renderer?.setIsTransitioning(false)
-                    return@launch
-                }
-
-                // Check if engine is still initializing and both SurfaceHolder and GL video surface are valid.
-                if (fsm.state !is EngineState.Initializing || surfaceHolder?.surface?.isValid != true) {
-                    FileLogger.w(TAG, "Engine destroyed or surface invalid before player setup completed. Aborting.")
-                    renderer?.setIsTransitioning(false)
-                    return@launch
-                }
-
-                if (finalSurface == null || !finalSurface.isValid) {
-                    renderer?.setIsTransitioning(false)
-                    FileLogger.e(
-                        TAG,
-                        "Surface became invalid before player setup finished. Aborting player initialization."
-                    )
-                    return@launch
-                }
-
-                val playlistSettings = prefs.getPlaylistSettings()
                 val bufferConfig = BufferPolicyCalculator.compute(
                     playbackMode = currentPlaybackMode,
                     activeVideo = activeSettings,
-                    playlist = playlistSettings
+                    playlist = prefs.getPlaylistSettings()
                 )
+                val built = buildPlayerOnVideoSurface(
+                    playbackMode = currentPlaybackMode,
+                    bufferConfig = bufferConfig,
+                    stillWanted = { fsm.state is EngineState.Initializing }
+                )
+                if (!built) return@launch
 
-                wallpaperPlayer.initializeAsync(finalSurface, currentPlaybackMode, bufferConfig).join()
-                if (wallpaperPlayer.getPlayerInstance() == null) {
-                    renderer?.setIsTransitioning(false)
-                    return@launch
-                }
-
-                if (!isActive || fsm.state !is EngineState.Initializing) {
-                    renderer?.setIsTransitioning(false)
-                    return@launch
-                }
-
-                // Stage renderer transforms BEFORE preparing playback, then bind sources & prepare once
-                // with finalSurface already attached.
-                refreshRenderer()
+                // Bind sources & prepare once, with finalSurface already attached.
                 bindPlaylistToPlayer(keepCurrentPlayback = false)
+                // Binding can refuse the active file and enter Thanatosis instead.
+                if (fsm.state !is EngineState.Initializing) return@launch
 
                 // DO NOT call play() here manually.
                 // We tell the FSM that initialization is complete.
@@ -957,6 +963,84 @@ class UndeadWallpaperService : WallpaperService() {
                     }
                 }
             }
+        }
+
+        /**
+         * Releases any previous player, waits for the GL video surface and builds a new player on it.
+         * Returns false when setup must stop: the job was cancelled, [stillWanted] no longer holds, or
+         * the GL surface failed (which enters Thanatosis Type B).
+         */
+        private suspend fun CoroutineScope.buildPlayerOnVideoSurface(
+            playbackMode: PlaybackMode,
+            bufferConfig: BufferConfig,
+            stillWanted: () -> Boolean
+        ): Boolean {
+            // Serialize against any in-flight release and release the previous player sequentially
+            // BEFORE touching the GL surface or allocating a new ExoPlayer.
+            playerReleaseJob?.join()
+            if (wallpaperPlayer.getPlayerInstance() != null) {
+                playheadTime = wallpaperPlayer.getCurrentPositionSuspend()
+                wallpaperPlayer.releaseAsync().join()
+            }
+
+            // Await a valid GL Surface BEFORE creating ExoPlayer or calling prepareAsync()
+            // so MediaCodec never initializes headless on a PlaceholderSurface.
+            val finalSurface: android.view.Surface? = try {
+                // Give it 3.0 seconds to provide an OpenGL surface, otherwise fail closed
+                withTimeoutOrNull(3000L) {
+                    renderer?.waitForVideoSurface()
+                } ?: run {
+                    FileLogger.w(TAG, "GL Surface timeout (3.0s)! Failing closed into Thanatosis Type B.")
+                    throw java.util.concurrent.TimeoutException("Surface wait timed out")
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    ensureActive()
+                }
+                FileLogger.e(TAG, "GL Renderer failed to provide surface; entering software Thanatosis Type B.", e)
+                val failedRenderer = renderer
+                renderer = null
+                failedRenderer?.release()
+                withContext(NonCancellable + Dispatchers.IO) {
+                    failedRenderer?.awaitRelease(300L)
+                }
+                processEvent(EngineEvent.EnterThanatosis("GL Init Failed", isZeroDecoder = true))
+                return false
+            }
+
+            // If this job was cancelled, video switch or anything, STOP.
+            if (!isActive) {
+                renderer?.setIsTransitioning(false)
+                return false
+            }
+
+            // Check the engine still wants this player and both SurfaceHolder and GL video surface are valid.
+            if (!stillWanted() || surfaceHolder?.surface?.isValid != true) {
+                FileLogger.w(TAG, "Engine destroyed or surface invalid before player setup completed. Aborting.")
+                renderer?.setIsTransitioning(false)
+                return false
+            }
+
+            if (finalSurface == null || !finalSurface.isValid) {
+                renderer?.setIsTransitioning(false)
+                FileLogger.e(
+                    TAG,
+                    "Surface became invalid before player setup finished. Aborting player initialization."
+                )
+                return false
+            }
+
+            wallpaperPlayer.initializeAsync(finalSurface, playbackMode, bufferConfig).join()
+            if (wallpaperPlayer.getPlayerInstance() == null) {
+                renderer?.setIsTransitioning(false)
+                return false
+            }
+
+            if (!isActive || !stillWanted()) {
+                renderer?.setIsTransitioning(false)
+                return false
+            }
+            return true
         }
 
         /**
@@ -998,7 +1082,6 @@ class UndeadWallpaperService : WallpaperService() {
             thanatosisJob?.cancel()
             transitionJob?.cancel()
             ambientBackdropJob?.cancel()
-            lastAmbientVideoUri = ""
 
             if (renderer != null) {
                 FileLogger.i(TAG, "Releasing GlRenderer...")
@@ -1084,6 +1167,8 @@ class UndeadWallpaperService : WallpaperService() {
             val activeRenderer = renderer
             if (activeRenderer != null) {
                 activeRenderer.onSurfaceChanged(width, height)
+                // A new shape can uncover a backdrop that wasn't needed before.
+                activeBoundClip()?.let { loadBackdrops(it) }
             } else if (fsm.state is EngineState.Thanatosis) {
                 serviceScope.launch(Dispatchers.IO) {
                     drawSoftwareThanatosisFrame(holder)
@@ -1206,10 +1291,6 @@ class UndeadWallpaperService : WallpaperService() {
                             resetPlaybackTimeline(seekPlayerToStart = true)
                         }
                     }
-
-                    // Always refresh the renderer settings before resuming playback in case
-                    // the user edited them in the UI while the wallpaper was hidden.
-                    refreshRenderer()
                 }
 
                 try {
@@ -1352,8 +1433,13 @@ class UndeadWallpaperService : WallpaperService() {
             return super.onComputeColors()
         }
 
+        /** Fail-closed: an engine whose display is unknown is treated as off the built-in display. */
         private fun isDefaultDisplay(): Boolean {
-            val displayId = displayContext?.display?.displayId ?: Display.DEFAULT_DISPLAY
+            val displayId = displayContext?.display?.displayId
+            if (displayId == null) {
+                FileLogger.w(TAG, "DisplayConfinement: engine display unavailable, treated as not built-in")
+                return false
+            }
             if (BuildConfig.DEBUG && displayId != Display.DEFAULT_DISPLAY) {
                 FileLogger.d(TAG, "DisplayConfinement: engine displayId=$displayId blocked")
             }
